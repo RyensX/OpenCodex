@@ -1,0 +1,62 @@
+//! Token 增强的宿主入口。只返回统计数字和用于计价的模型信息。
+mod context;
+pub(crate) mod i18n;
+mod pricing;
+mod rollout;
+
+use crate::{
+    config::Instance,
+    error::{err, Result},
+};
+pub use pricing::{PriceSnapshot, Prices};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageQuery {
+    thread_id: Option<Uuid>,
+    #[serde(default)]
+    turn_ids: Vec<Uuid>,
+    #[serde(default)]
+    context_details: bool,
+}
+
+impl UsageQuery {
+    pub fn setting(&self) -> &'static str {
+        if self.context_details {
+            "contextDetails"
+        } else {
+            "tokenUsage"
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct UsageSource(Arc<Mutex<rollout::Rollouts>>);
+
+impl UsageSource {
+    pub fn new(instance: &Instance) -> Self {
+        let home = instance.codex_home();
+        Self(Arc::new(Mutex::new(rollout::Rollouts::new(home))))
+    }
+
+    pub async fn read(&self, mut query: UsageQuery) -> Result<Value> {
+        query.turn_ids.truncate(64);
+        if !query.context_details && query.turn_ids.is_empty() {
+            return Ok(json!({}));
+        }
+        let source = self.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut source = source.lock().map_err(err)?;
+            if query.context_details {
+                return Ok(json!(query.thread_id.and_then(|id| source.context(id))));
+            }
+            Ok(json!(source.read(query.thread_id, &query.turn_ids)))
+        })
+        .await
+        .map_err(err)?
+    }
+}

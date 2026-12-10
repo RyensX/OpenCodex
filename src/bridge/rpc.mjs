@@ -1,0 +1,278 @@
+import { adaptServices } from './services.mjs';
+
+// 本函数在本机主世界执行，只复用官方 RPC 实现，不访问主进程私有闭包。
+export function mountRpc(objects, marker) {
+  const has = (object, keys) => keys.every((key) => typeof object?.[key] === 'function');
+  const cores = objects.filter((object) => {
+    try {
+      const root = object.exports?.[0]?.hook?.payload?.value;
+      return (
+        !object.abortReason &&
+        has(object, ['getMainImport', 'getStats', 'drain']) &&
+        typeof root?.ping === 'function' &&
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(root), 'services')?.get
+      );
+    } catch {
+      return false;
+    }
+  });
+  const sessionTypes = objects.filter(
+    (object) =>
+      Object.hasOwn(object, 'constructor') &&
+      ['getRemoteMain', 'getStats', 'drain'].every(
+        (key) => Object.hasOwn(object, key) && typeof object[key] === 'function'
+      )
+  );
+  const stubTypes = objects.filter(
+    (object) =>
+      Object.hasOwn(object, 'constructor') &&
+      ['dup', 'onRpcBroken', 'map'].every(
+        (key) => Object.hasOwn(object, key) && typeof object[key] === 'function'
+      )
+  );
+  if (cores.length !== 1 || sessionTypes.length !== 1 || stubTypes.length !== 1)
+    throw Error('无法唯一发现本机 RPC 接口');
+  const core = cores[0],
+    Session = sessionTypes[0].constructor,
+    Stub = stubTypes[0].constructor,
+    Target = Object.getPrototypeOf(Stub);
+  const mainReference = objects.find(
+    (object) => object.entry === core.imports[0] && typeof object.dup === 'function'
+  );
+  if (!mainReference) throw Error('本机 RPC 主引用不可用');
+  const peers = new Map(),
+    waiting = new Map(),
+    restores = [];
+  let running = true,
+    sequence = 0;
+  const ui = (client, kind, data) =>
+    new Promise((resolve, reject) => {
+      const id = ++sequence;
+      waiting.set(id, { client, resolve, reject });
+      globalThis.__ocUi(JSON.stringify({ client, id, kind, data }));
+    });
+  const copy = (value) => {
+    if (value instanceof Stub) return value.dup();
+    if (Array.isArray(value)) return value.map(copy);
+    if (value && Object.getPrototypeOf(value) === Object.prototype)
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copy(item)]));
+    return value;
+  };
+  // HTTP 的流对象经过调用边界重新导出，避免沿用另一 Session 的流所有权。
+  const wrapValue = (value) => {
+    if (value instanceof Stub) {
+      const ref = value.dup(),
+        target = new Target();
+      Object.defineProperty(target, Symbol.dispose, { value: () => ref[Symbol.dispose]() });
+      return new Proxy(target, {
+        get: (object, key, receiver) =>
+          key in object || typeof key === 'symbol'
+            ? Reflect.get(object, key, receiver)
+            : key === 'then'
+              ? undefined
+              : method(ref[key])
+      });
+    }
+    if (Array.isArray(value)) return value.map(wrapValue);
+    if (value && Object.getPrototypeOf(value) === Object.prototype)
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, wrapValue(item)]));
+    return value;
+  };
+  const method = (ref) =>
+    new Proxy(async (...args) => wrapValue(await ref(...args)), {
+      get: (object, key, receiver) =>
+        typeof key === 'symbol'
+          ? Reflect.get(object, key, receiver)
+          : key === 'then'
+            ? undefined
+            : method(ref[key]),
+      getOwnPropertyDescriptor: (object, key) =>
+        Reflect.getOwnPropertyDescriptor(object, key) ||
+        (typeof key === 'string' && key !== 'then'
+          ? { configurable: true, enumerable: true, value: method(ref[key]) }
+          : undefined)
+    });
+  class Ticket extends Target {
+    constructor(release = () => {}) {
+      super();
+      this.release = release;
+    }
+    unsubscribe() {
+      const release = this.release;
+      this.release = () => {};
+      release();
+    }
+    [Symbol.dispose]() {
+      this.unsubscribe();
+    }
+  }
+  function release(client) {
+    const peer = peers.get(client);
+    if (!peer) return;
+    peers.delete(client);
+    peer.ended = true;
+    clearInterval(peer.timer);
+    for (const [id, request] of waiting)
+      if (request.client === client) {
+        waiting.delete(id);
+        request.reject(Error('网页连接已断开'));
+      }
+    for (const cleanup of peer.cleanup.reverse()) {
+      try {
+        cleanup();
+      } catch {}
+    }
+    // 关闭独立传输并释放本网页持有的引用，不终止本机的 Session。
+    try {
+      peer.transport?.abort(Error('网页连接已断开'));
+    } catch {}
+    try {
+      peer.port.close();
+    } catch {}
+    try {
+      peer.remote?.[Symbol.dispose]();
+    } catch {}
+    try {
+      peer.root?.[Symbol.dispose]();
+    } catch {}
+  }
+  async function attach(client, port) {
+    release(client);
+    const peer = { ended: false, cleanup: [], port, root: new Stub(mainReference.dup()) };
+    peers.set(client, peer);
+    let original;
+    try {
+      original = await peer.root.services;
+      if (!running || peer.ended) {
+        original[Symbol.dispose]?.();
+        return;
+      }
+      const services = copy(original);
+      if (original.httpFetch) {
+        services.httpFetch?.[Symbol.dispose]?.();
+        services.httpFetch = wrapValue(original.httpFetch);
+      }
+      original[Symbol.dispose]?.();
+      for (const backend of new Set(Object.values(services)))
+        peer.cleanup.push(() => backend?.[Symbol.dispose]?.());
+      adaptServices(services, {
+        Target, Ticket, ui, client, peer,
+        // 只向当前实例的网页转发视图顺序。
+        subscribeOrder: globalThis.__ocEnhancements?.subscribeProjectOrder
+      });
+      class BrowserServices extends Target {
+        get services() {
+          return copy(services);
+        }
+      }
+      const transport = (peer.transport = new core.transport.constructor(port));
+      peer.session = new Session(transport, new BrowserServices(), {});
+      peer.remote = peer.session.getRemoteMain();
+      let busy = false,
+        lastPath;
+      peer.timer = setInterval(async () => {
+        if (busy || peer.ended) return;
+        busy = true;
+        let operation;
+        try {
+          operation = peer.remote.services.appActions.run({ action: { type: 'app.get_summary' } });
+          const result = await operation;
+          const path = result.window?.route?.pathname;
+          if (path && path !== lastPath && !peer.ended) {
+            await ui(client, 'route', { path });
+            lastPath = path;
+          }
+        } catch {
+        } finally {
+          operation?.[Symbol.dispose]?.();
+          busy = false;
+        }
+      }, 2500);
+    } catch (error) {
+      release(client);
+      try {
+        port.close();
+      } catch {}
+      throw error;
+    }
+  }
+  // 只镜像被动状态通知，动作与授权请求不广播给其他网页。
+  const local = core.exports[0].hook.payload.value;
+  const notifications = {
+    appUpdates: ['stateChanged'],
+    downloads: ['stateChanged', 'lifecycleChanged'],
+    clientCoordination: [
+      'clientStatusChanged',
+      'ipcConnectionReset',
+      'threadReadStateChanged',
+      'threadArchived',
+      'threadUnarchived',
+      'threadQueuedFollowUpsChanged',
+      'invalidateQueryCache'
+    ]
+  };
+  for (const [name, methods] of Object.entries(notifications)) {
+    const service = local.services[name];
+    if (!service) continue;
+    const prototype = Object.getPrototypeOf(service);
+    for (const nameOfMethod of methods) {
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, nameOfMethod);
+      if (typeof descriptor?.value !== 'function' || !descriptor.configurable) continue;
+      const initial = descriptor.value;
+      const wrapped = function (...args) {
+        const result = initial.apply(this, args);
+        if (this === service)
+          for (const peer of peers.values())
+            if (peer.remote && !peer.ended) {
+              const call = peer.remote.services[name][nameOfMethod](...args);
+              Promise.resolve(call)
+                .catch(() => {})
+                .finally(() => call[Symbol.dispose]?.());
+            }
+        return result;
+      };
+      Object.defineProperty(prototype, nameOfMethod, { ...descriptor, value: wrapped });
+      restores.push(() => {
+        if (prototype[nameOfMethod] === wrapped)
+          Object.defineProperty(prototype, nameOfMethod, descriptor);
+      });
+    }
+  }
+  const onMessage = (event) => {
+    if (event.source !== window || event.data?.marker !== marker) return;
+    const { action, client } = event.data;
+    if (action === 'attach' && event.ports.length === 1)
+      void attach(client, event.ports[0]).catch((error) =>
+        globalThis.__ocUi(
+          JSON.stringify({ client, kind: 'fault', data: { message: error.message } })
+        )
+      );
+    if (action === 'release') release(client);
+    if (action === 'shutdown') runtime.dispose();
+  };
+  const runtime = {
+    owner: marker,
+    answer(value) {
+      const request = waiting.get(value.id);
+      if (!request || request.client !== value.client) return;
+      waiting.delete(value.id);
+      value.error ? request.reject(Error(value.error)) : request.resolve(value.value);
+    },
+    dispose() {
+      if (!running) return;
+      running = false;
+      for (const client of [...peers.keys()]) release(client);
+      for (const restore of restores.reverse()) restore();
+      window.removeEventListener('message', onMessage);
+    },
+    inspect: () => ({
+      live: running,
+      clients: peers.size,
+      waiting: waiting.size,
+      nativeBroken: !!core.abortReason
+    })
+  };
+  globalThis.__ocRpc = runtime;
+  window.addEventListener('message', onMessage);
+  return { attached: true };
+}

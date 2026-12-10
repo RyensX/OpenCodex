@@ -1,0 +1,144 @@
+import { t } from './i18n.mjs';
+
+// 网页会话独立于 WebSocket。恢复握手按原序号补传，已确认的请求不会重复发送。
+export function createSession(id, next, recovery) {
+  const pending = new Map(), outbound = new Map();
+  let socket, receive, fault, disconnected, generation, ackTimer, connectTimer;
+  let received = 0, sent = 0, acknowledged = 0, online = false, closed = false, reset = false;
+  const rejectPending = () => {
+    for (const request of pending.values()) request.reject(Error(t('browser.connection.sessionDisconnected')));
+    pending.clear();
+    outbound.clear();
+  };
+  const acknowledge = through => {
+    if (through <= acknowledged) return;
+    acknowledged = through;
+    for (const seq of outbound.keys()) {
+      if (seq > through) break;
+      outbound.delete(seq);
+    }
+  };
+  const write = (seq, frame) => socket.send(JSON.stringify({ ...frame, seq, ack: received }));
+  function send(frame) {
+    if (closed || (!recovery && (!socket || socket.readyState >= 2))) throw Error(t('browser.connection.disconnected'));
+    if (!recovery && online) {
+      socket.send(JSON.stringify(frame));
+      return;
+    }
+    const seq = ++sent;
+    outbound.set(seq, frame);
+    if (online) write(seq, frame);
+  }
+  function replaceSession() {
+    reset = generation != null || reset;
+    generation = undefined;
+    received = sent = acknowledged = 0;
+    rejectPending();
+  }
+  function loseSocket(current, code) {
+    if (socket !== current) return;
+    socket = undefined;
+    online = false;
+    if (connectTimer !== undefined) clearTimeout(connectTimer);
+    if (ackTimer !== undefined) clearTimeout(ackTimer);
+    connectTimer = ackTimer = undefined;
+    if (code === 4003 && recovery) {
+      if (generation) replaceSession();
+      id = crypto.randomUUID();
+    }
+    if (closed || !recovery) rejectPending();
+    if (!closed || !recovery) disconnected(code);
+  }
+  function connect() {
+    if (closed || (socket && socket.readyState < 2)) return;
+    let query = 'client=' + encodeURIComponent(id);
+    if (recovery) {
+      query += '&resume=' + received;
+      if (generation) query += '&generation=' + encodeURIComponent(generation);
+    }
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const current = socket = new WebSocket(`${protocol}//${location.host}/oc/events?${query}`);
+    current.onopen = () => {
+      if (recovery) {
+        // TCP 握手后还要等待网关确认网页会话。
+        connectTimer = setTimeout(() => current.close(), 10000);
+        return;
+      }
+      online = true;
+      for (const frame of outbound.values()) current.send(JSON.stringify(frame));
+      outbound.clear();
+    };
+    current.onmessage = event => {
+      if (socket !== current) return;
+      try {
+        const packet = JSON.parse(event.data);
+        // 兼容网关旧版发送的裸事件；可恢复会话仍须等确认后才发送队列。
+        if (!recovery || (generation == null && !['session', 'frame', 'ack'].includes(packet.op))) {
+          void receive(packet).catch(error => fault(error.message));
+          return;
+        }
+        if (packet.op === 'session') {
+          clearTimeout(connectTimer);
+          if (reset || (generation && generation !== packet.generation)) replaceSession();
+          generation = packet.generation;
+          acknowledge(packet.ack);
+          online = true;
+          for (const [seq, frame] of outbound) write(seq, frame);
+          recovery.connected(reset);
+          reset = false;
+        } else if (packet.op === 'ack') {
+          acknowledge(packet.ack);
+        } else if (packet.op === 'frame' && packet.seq === received + 1 && online) {
+          received = packet.seq;
+          void receive(packet.value).catch(error => fault(error.message));
+          // 合并连续下行帧的确认，空闲网页也会及时释放网关历史。
+          ackTimer ??= setTimeout(() => {
+            ackTimer = undefined;
+            if (online) current.send(JSON.stringify({ op: 'ack', ack: received }));
+          }, 25);
+        }
+      } catch (error) {
+        fault(error.message);
+      }
+    };
+    current.onclose = event => loseSocket(current, event.code);
+  }
+  return {
+    send,
+    connect,
+    interrupt() {
+      if (!socket || closed) return;
+      const current = socket;
+      loseSocket(current, 4000);
+      current.close(4000);
+    },
+    get id() { return id; },
+    get generation() { return generation; },
+    get readyState() { return online ? 1 : socket?.readyState === 0 ? 0 : 3; },
+    request(frame) {
+      if (closed || (!recovery && (!socket || socket.readyState >= 2))) return Promise.reject(Error(t('browser.connection.sessionDisconnected')));
+      return new Promise((resolve, reject) => {
+        const sequence = next();
+        pending.set(sequence, { resolve, reject });
+        send({ ...frame, id: sequence });
+      });
+    },
+    reply(frame, unpack) {
+      const request = pending.get(frame.id);
+      if (!request) return;
+      pending.delete(frame.id);
+      frame.error ? request.reject(Error(frame.error)) : request.resolve(unpack(frame.value));
+    },
+    listen(onReceive, onFault, onDisconnected) {
+      receive = onReceive;
+      fault = onFault;
+      disconnected = onDisconnected;
+      connect();
+    },
+    close() {
+      closed = true;
+      rejectPending();
+      socket?.close(1000);
+    }
+  };
+}

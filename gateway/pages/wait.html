@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>OpenCodex | {{CONNECTING}}</title>
+<link rel="icon" type="image/png" href="/oc/brand.png">
+<style>
+/* 与认证页保持同一品牌、主题及居中布局。 */
+:root{color-scheme:light;--bg:#f7f7f8;--text:#202123;--muted:#858792;--border:#e7e8eb;--surface:#fff;--accent:#10a37f}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17181b;--text:#e8e9ed;--muted:#a0a3ae;--border:#34363e;--surface:#222428}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{width:100%;max-width:392px;text-align:center}.brand{display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:24px;font-size:19px;font-weight:600;letter-spacing:-.3px}.brand img{border-radius:7px}.connection{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:10px}.progress{display:inline-flex;align-items:center;gap:9px;white-space:nowrap;color:var(--muted)}.instance-tag{max-width:100%;padding:3px 9px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}.spinner{width:16px;height:16px;flex-shrink:0;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .85s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}@media(max-width:440px){body{padding:20px}}
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><img src="/oc/brand.png" width="32" height="32" alt="">OpenCodex</div>
+<div class="connection" role="status" aria-live="polite"><span class="progress"><span class="spinner" aria-hidden="true"></span><span id="state">{{CONNECTING}}</span></span><span class="instance-tag">{{INSTANCE_NAME}}</span></div>
+</main>
+<script src="/oc/login.js"></script>
+</body>
+</html>

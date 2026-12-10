@@ -1,58 +1,22 @@
-# Original app bundle (reference only)
-Codex.app/
-
-# Dependencies
 node_modules/
-.pnpm-store/
-
-# Build outputs
-out/
 dist/
 release/
+coverage/
+.runtime/
 
-# Local runtime data
+src-tauri/target/
+src-tauri/gen/
+
+# 本机开发缓存、运行数据和编辑器文件。
+.pnpm-store/
 .data/
-cache/
-official-user-data/
-reports/
-
-# Upstream ASAR extracts and build-time copies (all generated)
-src/
-!gateway/src/
-!gateway/src/**
-!web-shell/src/
-!web-shell/src/**
-# v2 插件示例源码需要随仓库发布，避免通用上游源码规则误过滤。
-!examples/plugin-v2-hello/src/
-!examples/plugin-v2-hello/src/**
-
-# Logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-
-# OS files
 .DS_Store
 Thumbs.db
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# Environment
 .env
 .env.local
 .env.*.local
-config.yaml
-
-# Temporary files
+*.log
 *.tmp
-*.temp
-
-# Native binaries (downloaded via package manager in CI)
-resources/bin/
-resources/codex
-resources/codex.exe
+.vscode/
+.idea/
 .claude/

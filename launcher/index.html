@@ -1,262 +1,104 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OpenCodex</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./styles.css" />
-  </head>
-  <body>
-    <!-- 极简顶部导航栏 -->
-    <header class="app-header">
-      <div class="header-inner">
-        <!-- 左上角固定展示应用名称和 launcher 版本。 -->
-        <div class="header-brand">
-          <img class="logo" src="../web-shell/assets/icon.png" alt="Logo" />
-          <div class="header-copy">
-            <div class="brand-title">
-              <h1>OpenCodex</h1>
-              <span class="brand-version" id="openCodexVersion" data-i18n="common.unknown">未知</span>
-              <!-- 仅当 GitHub latest release 与本地版本不同，渲染进程才会显示此更新入口。 -->
-              <button class="update-badge" id="latestReleaseButton" type="button" hidden data-i18n="launcher.update.available">有新版本</button>
-            </div>
-          </div>
-        </div>
-        <div class="header-statuses">
-          <!-- 健康警告位于 Gateway 状态左侧，可打开完整诊断信息。 -->
-          <button class="status-pill offline" id="healthWarning" type="button" hidden data-i18n="launcher.status.healthWarning">健康异常</button>
-          <div class="status-pill" id="statusPill" data-i18n="launcher.status.starting">启动中</div>
-        </div>
-      </div>
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenCodex</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="sidebar" data-i18n-aria-label="launcher.navigation.label">
+    <!-- 顶部容器覆盖侧栏留白与品牌区，保留顶部拖动区域。 -->
+    <div class="sidebar-top" data-window-drag><div class="brand">
+      <img src="brand.png" alt="" width="24" height="24" draggable="false"><strong>OpenCodex</strong>
+      <button id="theme" class="icon-button" data-i18n-title="launcher.navigation.toggleTheme" data-i18n-aria-label="launcher.navigation.toggleTheme"><span data-icon="sun"></span></button>
+    </div></div>
+    <nav>
+      <button data-page="instances" class="nav-item active"><span data-icon="instances"></span><b data-i18n="launcher.navigation.instances"></b></button>
+      <button data-page="enhancements" class="nav-item"><span data-icon="sparkles"></span><b data-i18n="launcher.navigation.enhancements"></b></button>
+      <button data-page="logs" class="nav-item"><span data-icon="logs"></span><b data-i18n="launcher.navigation.logs"></b></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <button data-page="settings" class="nav-item">
+        <span data-icon="settings"></span><b data-i18n="launcher.navigation.settings"></b>
+        <span class="update-tag" data-i18n="launcher.update.sidebar" hidden></span>
+      </button>
+    </div>
+  </aside>
+  <main>
+    <header data-window-drag>
+      <div class="header-title" data-window-drag><h1 data-i18n="launcher.navigation.instances" id="crumb" data-window-drag></h1><span data-i18n="launcher.status.disconnected" id="header-state" class="status-badge"></span></div>
+      <div class="header-actions"><button id="export-logs" class="button primary" hidden><span data-icon="save"></span><span data-i18n="launcher.logs.export"></span></button><button id="add" class="button primary"><span data-icon="plus"></span><span data-i18n="launcher.instances.add"></span></button></div>
     </header>
+    <div id="notice" role="status" hidden></div>
+    <section class="page" id="instances" data-i18n-aria-label="launcher.navigation.instances">
+      <div class="list-heading"><h2 data-i18n="launcher.overview.title" id="overview-title"></h2></div>
+      <section class="overview-panel" aria-labelledby="overview-title">
+        <div class="overview-metrics">
+          <div><span data-i18n="launcher.overview.running"></span><strong id="running-count">0</strong></div>
+          <div><span data-i18n="launcher.overview.connected"></span><strong id="connected-count">0</strong></div>
+          <div><span data-i18n="launcher.overview.sessions"></span><strong id="connection-count">0</strong></div>
+          <div><span data-i18n="launcher.overview.uptime"></span><strong id="app-uptime">00:00:00</strong></div>
+        </div>
+      </section>
+      <div class="list-heading"><div><h2><span data-i18n="launcher.instances.title"></span> <span id="instance-count" class="count">0</span></h2><p data-i18n="launcher.instances.description"></p></div><div class="search-field"><span data-icon="search"></span><input id="search" type="search" data-i18n-placeholder="launcher.instances.searchPlaceholder" data-i18n-aria-label="launcher.instances.search"></div></div>
+      <div class="instance-toolbar"><div class="segments" data-i18n-aria-label="launcher.instances.filters"><button data-i18n="launcher.instances.filterAll" data-filter="all" class="selected"></button><button data-i18n="launcher.instances.filterLocal" data-filter="daily"></button><button data-i18n="launcher.instances.filterCustom" data-filter="custom"></button></div></div>
+      <div id="cards" class="instance-list"></div>
+    </section>
+    <section class="page" id="enhancements" hidden>
 
-    <main class="app-main">
-      <div class="container">
-
-        <!-- 错误提示 -->
-        <div class="notice" id="lastError" hidden></div>
-
-        <!-- 顶部核心大动作区域 -->
-        <section class="hero-section">
-          <div class="hero-content">
-            <div class="hero-label" data-i18n="launcher.hero.urlLabel">访问地址</div>
-            <div class="url-list" id="lanUrls" hidden></div>
-          </div>
-          <div class="hero-actions">
-            <button class="primary" id="openCodex" data-i18n="launcher.actions.openCodex">打开 OpenCodex</button>
-            <button id="copyUrl" data-i18n="launcher.actions.copyUrl">复制地址</button>
-            <button id="restart" data-i18n="launcher.actions.restart">重启服务</button>
-          </div>
-        </section>
-
-        <!-- 核心设置列表 -->
-        <section class="setting-section">
-          <h2><span data-i18n="launcher.settings.title">设置</span> <span class="section-caption" data-i18n="launcher.settings.accessCaption">服务访问</span></h2>
-          <div class="setting-list">
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-label" data-i18n="launcher.settings.host.label">启动地址</div>
-                <div class="setting-desc" data-i18n="launcher.settings.host.description">选择服务运行的接口绑定</div>
-              </div>
-              <div class="setting-control">
-                <div class="segmented" id="hostModeGroup">
-                  <label>
-                    <input type="radio" name="hostMode" value="local" />
-                    <span data-i18n="launcher.settings.host.local">本机</span>
-                  </label>
-                  <label>
-                    <input type="radio" name="hostMode" value="lan" />
-                    <span data-i18n="launcher.settings.host.lan">局域网</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-label" data-i18n="launcher.settings.port.label">端口</div>
-                <div class="setting-desc" data-i18n="launcher.settings.port.description">服务监听的网络端口</div>
-              </div>
-              <div class="setting-control port-row">
-                <input id="portInput" type="number" min="1" max="65535" step="1" inputmode="numeric" />
-                <button id="savePort" data-i18n="common.save">保存</button>
-              </div>
-            </div>
-
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-label" data-i18n="launcher.settings.auth.label">访问密码</div>
-                <div class="setting-desc">
-                  <span data-i18n="launcher.settings.auth.descriptionPrefix">设置访问权限 - 当前状态:</span>
-                  <span class="setting-status" id="authStatus">未启用</span>
-                </div>
-              </div>
-              <div class="setting-control password-row">
-                <input id="passwordInput" type="password" autocomplete="new-password" placeholder="留空关闭密码" data-i18n-placeholder="launcher.settings.auth.placeholder" />
-                <button id="savePassword" data-i18n="common.save">保存</button>
-                <button id="clearPassword" data-i18n="common.clear">清空</button>
-              </div>
-            </div>
-
-            <!-- 防睡眠能力由 launcher 主进程持有，开关只负责切换持久化设置。 -->
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-label" data-i18n="launcher.settings.preventSleep.label">阻止电脑睡眠</div>
-                <div class="setting-desc" data-i18n="launcher.settings.preventSleep.description">启用后会保持系统唤醒保证服务可用，但不会阻止屏幕熄灭和锁屏</div>
-              </div>
-              <div class="setting-control">
-                <label class="toggle" for="preventSleepInput">
-                  <input id="preventSleepInput" type="checkbox" data-i18n-aria-label="launcher.settings.preventSleep.toggle" />
-                  <span aria-hidden="true"></span>
-                </label>
-              </div>
-            </div>
-
-            <!-- 官方运行时扫描策略由 gateway 启动环境变量消费，关闭后优先复用已有缓存。 -->
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-label" data-i18n="launcher.settings.officialAutoScanUpgrade.label">自动扫描官方运行时更新</div>
-                <div class="setting-desc" data-i18n="launcher.settings.officialAutoScanUpgrade.description">开启后启动时会扫描本地 Codex/ChatGPT Desktop 运行时版本，在发现新版时会自动跟进更新；关闭后复用现有缓存，仅在缓存缺失或不可用时才扫描。</div>
-              </div>
-              <div class="setting-control">
-                <label class="toggle" for="officialAutoScanUpgradeInput">
-                  <input id="officialAutoScanUpgradeInput" type="checkbox" data-i18n-aria-label="launcher.settings.officialAutoScanUpgrade.toggle" />
-                  <span aria-hidden="true"></span>
-                </label>
-              </div>
-            </div>
-
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-label" data-i18n="launcher.settings.pluginDirs.label">外部插件目录</div>
-                <div class="setting-desc">
-                  <span data-i18n="launcher.settings.pluginDirs.descriptionPrefix">外部插件目录 - 当前状态:</span>
-                  <span class="setting-status" id="pluginDirsStatus">未设置</span>
-                </div>
-                <div class="setting-desc" data-i18n="launcher.settings.pluginDirs.description">留空则不设置；选择或填写包含插件子目录的根目录</div>
-              </div>
-              <div class="setting-control plugin-dirs-row">
-                <input id="pluginDirsInput" type="text" spellcheck="false" placeholder="留空不设置" data-i18n-placeholder="launcher.settings.pluginDirs.placeholder" />
-                <button id="choosePluginDir" data-i18n="common.choose">选择</button>
-                <button id="savePluginDirs" data-i18n="common.save">保存</button>
-                <button id="clearPluginDirs" data-i18n="common.clear">清空</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Codex 运行时 -->
-        <section class="setting-section">
-          <div class="section-head">
-            <h2>Codex <span class="section-caption" data-i18n="launcher.codex.caption">官方运行时</span></h2>
-            <!-- 仅在存在可用备份时展示还原入口，操作期间禁用按钮。 -->
-            <button id="restoreBundleBackup" class="secondary-btn" hidden disabled data-i18n="launcher.codex.restoreBackup">还原上一版本</button>
-          </div>
-          <div class="setting-list kv">
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.codex.version">版本</div>
-              <div class="setting-value" id="codexVersion" data-i18n="common.unknown">未知</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.codex.build">构建</div>
-              <div class="setting-value" id="codexBuild" data-i18n="common.unknown">未知</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.codex.cacheTime">缓存时间</div>
-              <div class="setting-value" id="cacheUpdatedAt" data-i18n="common.unknown">未知</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.codex.path">桌面运行时路径</div>
-              <div class="setting-control"><button class="path" id="codexAppPath" data-i18n="common.notFound">未找到</button></div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label">app.asar</div>
-              <div class="setting-control"><button class="path" id="sourceAsarPath" data-i18n="common.notFound">未找到</button></div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.codex.cli">命令行</div>
-              <div class="setting-control"><button class="path" id="codexBinaryPath" data-i18n="common.notFound">未找到</button></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 网关状态 -->
-        <section class="setting-section">
-          <h2><span data-i18n="launcher.gateway.title">网关</span> <span class="section-caption" data-i18n="launcher.gateway.caption">本机进程</span></h2>
-          <div class="setting-list kv">
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.gateway.process">进程</div>
-              <div class="setting-value" id="gatewayPid" data-i18n="common.notRunning">未运行</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.gateway.startedAt">启动时间</div>
-              <div class="setting-value" id="gatewayStartedAt" data-i18n="common.unknown">未知</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.gateway.listen">监听</div>
-              <div class="setting-value" id="gatewayListen">127.0.0.1:3737</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.gateway.appServer">应用服务</div>
-              <div class="setting-value" id="appServerMode" data-i18n="common.unknown">未知</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label">Node</div>
-              <div class="setting-value" id="nodeVersion">未知</div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label">Electron</div>
-              <div class="setting-value" id="electronVersion">未知</div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 运行目录 -->
-        <section class="setting-section">
-          <div class="section-head">
-            <h2 data-i18n="launcher.paths.title">运行目录</h2>
-            <button id="openLogs" class="secondary-btn" data-i18n="launcher.paths.openLogs">查看日志</button>
-          </div>
-          <div class="setting-list kv paths">
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.paths.config">配置</div>
-              <div class="setting-control"><button class="path" id="configPath" data-i18n="common.notCreated">未创建</button></div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.paths.log">日志</div>
-              <div class="setting-control"><button class="path" id="logPath" data-i18n="common.notCreated">未创建</button></div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.paths.reports">报告</div>
-              <div class="setting-control"><button class="path" id="reportsDir" data-i18n="common.notCreated">未创建</button></div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.paths.rendererCache">渲染器缓存</div>
-              <div class="setting-control"><button class="path" id="officialBundleDir" data-i18n="common.notCreated">未创建</button></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 底部关于信息，和 Web 设置页保持作者与仓库入口一致。 -->
-        <section class="setting-section about-section" aria-labelledby="launcherAboutTitle">
-          <h2 id="launcherAboutTitle" data-i18n="launcher.about.title">关于</h2>
-          <div class="setting-list kv about-list">
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.about.author">作者</div>
-              <div class="setting-control"><button class="path external-link" id="authorLink" type="button">Ryens</button></div>
-            </div>
-            <div class="setting-item">
-              <div class="setting-label" data-i18n="launcher.about.github">GitHub</div>
-              <div class="setting-control"><button class="path external-link" id="githubLink" type="button">https://github.com/RyensX/OpenCodex</button></div>
-            </div>
-          </div>
-        </section>
-
+      <div id="features" class="feature-list"></div>
+      <div class="panel"><div class="panel-heading routing-heading"><span class="section-icon" data-icon="sparkles"></span><div><h2 data-i18n="enhancements.smartRouting.title"></h2><p data-i18n="enhancements.smartRouting.description"></p></div><input id="feature-smartRouting" class="switch routing-toggle" type="checkbox" role="switch" data-i18n-aria-label="enhancements.smartRouting.title"></div><div class="panel-body"><div class="form-grid"><label><span data-i18n="enhancements.smartRouting.settings.method"></span><select id="classification-mode"><option data-i18n="enhancements.smartRouting.settings.modelMethod" value="model"></option><option data-i18n="enhancements.smartRouting.settings.localMethod" value="local"></option></select></label><label><span data-i18n="enhancements.smartRouting.settings.classifierModel"></span><select id="classification-model"></select></label><label><span data-i18n="enhancements.smartRouting.settings.classifierEffort"></span><select id="classification-effort"></select></label><label><span data-i18n="enhancements.smartRouting.settings.historyCount"></span><input id="classification-historyCount" type="number" min="1" max="20"></label><label><span data-i18n="enhancements.smartRouting.settings.fallbackModel"></span><select id="classification-fallbackModel"></select></label><label><span data-i18n="enhancements.smartRouting.settings.fallbackEffort"></span><select id="classification-fallbackEffort"></select></label></div><div class="route-display-row"><div class="route-display-copy"><label data-i18n="enhancements.smartRouting.settings.showRoute" for="classification-showRoute"></label><p data-i18n="enhancements.smartRouting.settings.historyHint" class="field-hint"></p></div><input id="classification-showRoute" class="switch" type="checkbox" role="switch"></div><div data-i18n="enhancements.smartRouting.settings.tiers" class="subsection-heading"></div><div id="tiers" class="tier-grid"></div></div></div>
+    </section>
+    <section class="page" id="logs" hidden><div class="page-intro"><p data-i18n="launcher.logs.description"></p></div><div id="log-list" class="panel log-panel"></div></section>
+    <section class="page" id="settings" hidden>
+      <div class="list-heading"><h2 data-i18n="launcher.settings.language"></h2></div>
+      <div class="panel">
+        <div class="panel-body form-grid">
+          <label><span data-i18n="launcher.settings.displayLanguage"></span><select id="language" disabled>
+            <option data-i18n="launcher.settings.systemLanguage" value="system"></option>
+            <option value="zh-CN" lang="zh-CN">简体中文</option>
+            <option value="en" lang="en">English</option>
+          </select></label>
+        </div>
       </div>
-    </main>
-    <script src="./renderer.js"></script>
-  </body>
+      <div class="list-heading"><h2 data-i18n="launcher.settings.webService"></h2></div>
+      <form id="network-form" class="panel">
+        <div class="panel-body">
+          <label><span data-i18n="launcher.settings.startingPort"></span><input id="port" type="number" min="1024" max="65535" required><span data-i18n="launcher.settings.startingPortHint" class="field-hint"></span></label>
+        </div>
+        <div class="panel-footer"><button class="button primary"><span data-icon="save"></span><span data-i18n="launcher.settings.save"></span></button></div>
+      </form>
+      <div class="list-heading"><h2 data-i18n="launcher.settings.about"></h2></div>
+      <div class="panel about">
+        <img src="brand.png" alt="" width="32" height="32">
+        <div>
+          <strong>OpenCodex</strong>
+          <button id="source-code">https://github.com/RyensX/OpenCodex</button>
+        </div>
+        <button id="open-releases" class="button secondary">
+          <span id="app-version"></span>
+          <span class="update-tag" data-i18n="launcher.update.available" hidden></span>
+        </button>
+      </div>
+    </section>
+  </main>
+  <dialog id="instance-dialog" aria-labelledby="dialog-title"><form id="instance-form"><div class="dialog-heading"><div><h2 data-i18n="launcher.instances.add" id="dialog-title"></h2><p data-i18n="launcher.instanceForm.addHint" id="new-instance-hint"></p></div><button id="close-dialog" type="button" class="icon-button" data-i18n-aria-label="common.close"><span data-icon="close"></span></button></div><div class="dialog-body"><label><span data-i18n="launcher.instanceForm.name"></span><input id="instance-name" required maxlength="80" data-i18n-placeholder="launcher.instanceForm.namePlaceholder"></label><label><span data-i18n="launcher.instanceForm.description"></span><input id="instance-description" type="text"></label><label><span data-i18n="launcher.instanceForm.password"></span><input id="instance-password" type="password" minlength="6" autocomplete="new-password" data-i18n-placeholder="launcher.instanceForm.keepPassword"></label><div id="advanced-fields"><div class="form-grid"><label><span data-i18n="launcher.instanceForm.webPort"></span><input id="instance-web-port" type="number" min="1024" max="65535"></label><label><span data-i18n="launcher.instanceForm.cdpPort"></span><input id="instance-port" type="number" min="1024" max="65535"></label><label><span data-i18n="launcher.instanceForm.executable"></span><input id="instance-executable" data-i18n-placeholder="launcher.instanceForm.findExecutable"></label></div><div data-i18n="launcher.instanceForm.paths" class="subsection-heading"></div><div id="instance-paths" class="paths"></div></div><div id="dialog-error" class="dialog-error" role="alert" hidden></div></div><footer><button data-i18n="common.cancel" id="cancel-dialog" type="button" class="button secondary"></button><button data-i18n="launcher.instanceForm.save" class="button primary"></button></footer></form></dialog>
+  <dialog id="connections-dialog"><div class="dialog-heading"><div><h2 data-i18n="launcher.instances.sessions"></h2><p data-i18n="launcher.sessions.removeHint"></p></div><button id="close-connections" class="icon-button" data-i18n-aria-label="common.close"><span data-icon="close"></span></button></div><div id="connections-list" class="dialog-body"></div></dialog>
+  <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-description"><div class="dialog-heading"><div><h2 data-i18n="launcher.instanceRemoval.title" id="remove-title"></h2><div class="remove-description"><p id="remove-description"></p><p data-i18n="launcher.instanceRemoval.keepData"></p></div></div><button id="close-remove" type="button" class="icon-button" data-i18n-aria-label="common.close"><span data-icon="close"></span></button></div><div class="dialog-body"><label class="remove-option"><input id="remove-data" type="checkbox"><span data-i18n="launcher.instanceRemoval.deleteData"></span></label><p data-i18n="launcher.instanceRemoval.deleteWarning" id="remove-warning" class="dialog-error" hidden></p><p id="remove-error" class="dialog-error" role="alert" hidden></p></div><footer><button data-i18n="common.cancel" id="cancel-remove" type="button" class="button secondary"></button><button id="confirm-remove" type="button" class="button destructive"><span data-icon="trash"></span><span data-i18n="launcher.instanceRemoval.title"></span></button></footer></dialog>
+  <dialog id="tier-dialog" aria-labelledby="tier-title" aria-describedby="tier-hint">
+    <div class="dialog-heading">
+      <div><h2 id="tier-title"></h2><p id="tier-hint" data-i18n="enhancements.smartRouting.prompt.hint"></p></div>
+      <button type="button" id="tier-close" class="icon-button" data-i18n-aria-label="common.close"><span data-icon="close"></span></button>
+    </div>
+    <div class="dialog-body">
+      <textarea id="tier-prompt" aria-labelledby="tier-title" aria-describedby="tier-hint" autofocus></textarea>
+    </div>
+    <footer>
+      <button type="button" class="button" id="tier-reset" data-i18n="enhancements.smartRouting.prompt.reset"></button>
+      <button type="button" class="button secondary" id="tier-cancel" data-i18n="common.cancel"></button>
+      <button type="button" class="button primary" id="tier-save" data-i18n="enhancements.smartRouting.prompt.save"></button>
+    </footer>
+  </dialog>
+  <dialog id="action-confirm-dialog" aria-labelledby="action-confirm-title" aria-describedby="action-confirm-message"><div class="dialog-heading"><h2 id="action-confirm-title"></h2><button id="action-confirm-close" type="button" class="icon-button" data-i18n-aria-label="common.close"><span data-icon="close"></span></button></div><div class="dialog-body"><p id="action-confirm-message"></p></div><footer><button data-i18n="common.cancel" id="action-confirm-cancel" type="button" class="button secondary"></button><button id="action-confirm-accept" type="button" class="button primary"></button></footer></dialog>
+  <script type="module" src="app.js"></script>
+</body>
 </html>

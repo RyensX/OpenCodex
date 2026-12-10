@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenCodex 浏览器验收夹具</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:20px;background:#f5f5fa;color:#25243a}button,select{font:inherit;margin:8px;padding:12px}article,[contenteditable]{background:white;padding:24px;border-radius:12px;margin:16px 0}[contenteditable]{min-height:80px}pre{white-space:pre-wrap}</style></head><body>
+<h1>OpenCodex 浏览器验收夹具</h1><p>本页使用模拟宿主，验证真实网关、网页传输和增强功能。不会向模型发送请求。</p>
+<button id="account" aria-haspopup="menu">账号菜单</button><div id="account-menu"></div>
+<button id="models">加载模型</button><select aria-label="模型" id="model"></select><button id="send">提交模拟任务</button><button id="usage">显示 Token 消耗</button><button id="disconnect">模拟运行时断开</button>
+<nav><button aria-label="隐藏侧边栏" aria-expanded="true" id="sidebar">隐藏侧边栏</button><button data-app-action-sidebar-thread-row id="thread">选择验收会话</button></nav>
+<div contenteditable="true" role="textbox" aria-label="任务草稿">设计跨模块并发架构</div><article data-turn-key="fixture-turn"><p>模拟回复：用于检查统计徽标。</p></article><pre id="output" role="status">等待操作</pre>
+<script>
+// 夹具只调用公开的 preload 接口，以便覆盖正式浏览器入口的增强路径。
+let sequence=0;const output=document.querySelector('#output'),model=document.querySelector('#model');
+// 动态重建菜单，覆盖官方菜单延迟挂载与多次打开的情况。
+document.querySelector('#account').onclick=()=>{const host=document.querySelector('#account-menu');if(host.firstChild){host.replaceChildren();return;}const menu=document.createElement('div');menu.setAttribute('role','menu');menu.innerHTML='<button role="menuitem">设置</button><button role="menuitem">退出 Codex 账号</button>';menu.onclick=event=>{if(event.target.textContent==='退出 Codex 账号')output.textContent='本机账号退出被调用';};host.append(menu);};
+const send=(method,params)=>fixture.send('codex_desktop:message-from-view',{type:'mcp-request',hostId:'local',request:{id:++sequence,method,params}});
+fixture.on('codex_desktop:message-for-view',(_,message)=>{if(message.type!=='mcp-response')return;const result=message.message.result;if(result.data){model.replaceChildren(...result.data.map(item=>new Option(item.displayName,item.model)));}output.textContent=JSON.stringify(result,null,2);});
+document.querySelector('#models').onclick=()=>send('model/list',{});
+model.onchange=()=>send('config/value/write',{keyPath:'model',value:model.value});
+document.querySelector('#send').onclick=()=>send('turn/start',{threadId:'fixture',model:model.value,input:[{type:'text',text:document.querySelector('[contenteditable]').textContent}]});
+document.querySelector('#usage').onclick=()=>fixture.send('codex_desktop:message-from-view',{type:'fixture-usage'});
+document.querySelector('#disconnect').onclick=()=>fixture.send('codex_desktop:message-from-view',{type:'fixture-disconnect'});
+document.querySelector('#sidebar').onclick=event=>{event.currentTarget.setAttribute('aria-expanded','false');event.currentTarget.textContent='侧栏已收起';};
+fixture.send('codex_desktop:message-from-view',{type:'ready'});
+</script></body></html>

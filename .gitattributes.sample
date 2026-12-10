@@ -1,0 +1,23 @@
+*.o filter=lfs diff=lfs merge=binary -text
+*.rlib filter=lfs diff=lfs merge=binary -text
+*.rmeta filter=lfs diff=lfs merge=binary -text
+*.bin filter=lfs diff=lfs merge=binary -text
+build_[[:space:]]cript_build filter=lfs diff=lfs merge=binary -text
+*.dylib filter=lfs diff=lfs merge=binary -text
+opencodex filter=lfs diff=lfs merge=binary -text
+Electron Framework filter=lfs diff=lfs merge=binary -text
+app-builder filter=lfs diff=lfs merge=binary -text
+*.exe filter=lfs diff=lfs merge=binary -text
+*.pak filter=lfs diff=lfs merge=binary -text
+*.pdb filter=lfs diff=lfs merge=binary -text
+*.dat filter=lfs diff=lfs merge=binary -text
+*.dll filter=lfs diff=lfs merge=binary -text
+*.png filter=lfs diff=lfs merge=binary -text
+*.icns filter=lfs diff=lfs merge=binary -text
+*.a filter=lfs diff=lfs merge=binary -text
+*.cub filter=lfs diff=lfs merge=binary -text
+*.ico filter=lfs diff=lfs merge=binary -text
+*.asar filter=lfs diff=lfs merge=binary -text
+*.gif filter=lfs diff=lfs merge=binary -text
+*.tiff filter=lfs diff=lfs merge=binary -text
+*.com filter=lfs diff=lfs merge=binary -text

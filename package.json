@@ -1,139 +1,22 @@
 {
   "name": "opencodex",
-  "productName": "OpenCodex",
-  "main": "launcher/main.cjs",
-  "author": "Ryens",
-  "version": "2.1.0",
-  "description": "OpenCodex is a middleware layer for Codex Desktop. It lets you use a phone, tablet, or another computer to access and operate Codex on a target machine through a browser, making it suitable for continuous AI Coding in LAN or remote LAN environments.",
   "private": true,
+  "type": "module",
+  "description": "Tauri 2 + Rust Codex instance manager and remote gateway",
   "scripts": {
-    "sync": "pnpm run sync:version",
-    "sync:version": "node scripts/sync-app-version.cjs",
-    "check:version": "node scripts/sync-app-version.cjs --check",
-    "pretest": "pnpm run build:gateway",
-    "test": "node --test gateway/test/app-host-message-codec.test.cjs gateway/test/auth-rate-limit.test.cjs gateway/test/auth-request.test.cjs gateway/test/compatibility-registry.test.cjs gateway/test/compatibility-service.test.cjs gateway/test/gateway-lifecycle.test.cjs gateway/test/history-preview.test.cjs gateway/test/http-utils.test.cjs gateway/test/local-files.test.cjs gateway/test/loopback-host.test.cjs gateway/test/mobile-sidebar-auto-collapse.test.cjs gateway/test/model-router-classifier.test.cjs gateway/test/model-router-injection-health.test.cjs gateway/test/model-router-presentation.test.cjs gateway/test/model-router-transport.test.cjs gateway/test/model-router.test.cjs gateway/test/modification-browser-host.test.cjs gateway/test/modification-equivalence.test.cjs gateway/test/modification-kernel.test.cjs gateway/test/modification-node-provider.test.cjs gateway/test/modification-production.test.cjs gateway/test/official-desktop-compat.test.cjs gateway/test/official-electron-module-hook.test.cjs gateway/test/official-runtime.test.cjs gateway/test/open-file-context.test.cjs gateway/test/picked-files.test.cjs gateway/test/plugin-config.test.cjs gateway/test/project-recent-sort.test.cjs gateway/test/runtime-compatibility-page.test.cjs gateway/test/service-control.test.cjs gateway/test/smart-model-router.integration.test.cjs gateway/test/smart-scheduling-summary.test.cjs gateway/test/static-assets.test.cjs gateway/test/token-usage-capability.test.cjs gateway/test/virtual-model.test.cjs gateway/test/web-runtime-compatibility.test.cjs gateway/test/web-runtime-performance.test.cjs gateway/test/workspace-root-context.test.cjs gateway/test/workspace-root-picker.test.cjs gateway/test/workspace-roots.test.cjs gateway/test/ws-hub-client-ready.test.cjs gateway/test/ws-hub.test.cjs launcher/test/log-writer.test.cjs launcher/test/pwa-launcher.test.cjs",
-    "eval:model-router-prompts": "node gateway/dev/model-router-prompt-ab.cjs",
-    "web:dev": "pnpm run build:gateway && node gateway/dev/run-gateway.cjs",
-    "build": "pnpm run build:gateway",
-    "typecheck:skeleton": "tsc -p gateway/tsconfig.skeleton.json --noEmit && tsc -p web-shell/tsconfig.skeleton.json && tsc -p examples/plugin-v2-hello/tsconfig.json",
-    "check:skeleton-boundaries": "node scripts/check-modification-boundaries.cjs",
-    "build:skeleton:node": "tsc -p gateway/tsconfig.providers.json",
-    "build:skeleton:browser": "esbuild web-shell/src/modification-browser-host.ts --bundle --format=iife --platform=browser --target=es2022 --outfile=gateway/dist/web/opencodex-modification-runtime.js",
-    "build:skeleton": "pnpm run typecheck:skeleton && pnpm run build:skeleton:node && pnpm run build:skeleton:browser && pnpm run check:skeleton-boundaries",
-    "build:gateway": "pnpm run sync:version && node -e \"require('node:fs').rmSync('gateway/dist', { force: true, recursive: true })\" && pnpm run build:skeleton && tsc -p gateway/tsconfig.json && pnpm run check:version",
-    "launcher:dev": "pnpm run build && pnpm exec electron .",
-    "launcher:pack:mac": "pnpm run build && pnpm exec electron-builder --mac --dir",
-    "launcher:dist:mac": "pnpm run build && pnpm exec electron-builder --mac dmg zip --x64 --arm64",
-    "launcher:pack:win": "pnpm run build && pnpm exec electron-builder --win --dir --x64",
-    "launcher:dist:win": "pnpm run build && pnpm exec electron-builder --win nsis zip --x64",
-    "launcher:pack:linux": "pnpm run build && pnpm exec electron-builder --linux --dir --x64",
-    "launcher:dist:linux": "pnpm run build && pnpm exec electron-builder --linux AppImage deb zip --x64"
-  },
-  "dependencies": {
-    "@electron/asar": "^4.1.2",
-    "balanced-match": "^4.0.2",
-    "brace-expansion": "^5.0.6",
-    "resedit": "1.7.2",
-    "ws": "^8.18.3"
+    "app:version": "node scripts/version.mjs",
+    "build:web": "node scripts/build.mjs",
+    "dev": "pnpm run build:web && tauri dev",
+    "manager": "pnpm run dev",
+    "start": "pnpm run dev",
+    "build": "pnpm run build:web && node scripts/package.mjs",
+    "pack": "pnpm run build:web && node scripts/package.mjs",
+    "check": "node scripts/check.mjs && cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "test": "node --test test/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml",
+    "pretest": "pnpm run build:web"
   },
   "devDependencies": {
-    "@types/node": "^20.19.27",
-    "@types/ws": "^8.18.1",
-    "electron": "42.0.1",
-    "electron-builder": "^26.0.12",
-    "esbuild": "^0.25.12",
-    "typescript": "^5.9.3"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron",
-      "electron-winstaller"
-    ]
-  },
-  "build": {
-    "appId": "dev.opencodex.launcher",
-    "productName": "OpenCodex",
-    "asar": false,
-    "icon": "web-shell/assets/icon.png",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "package.json",
-      "launcher/**/*",
-      "shared/**/*",
-      "gateway/*.cjs",
-      "gateway/runner/**/*",
-      "gateway/runtime/**/*",
-      "gateway/dist/**/*",
-      "node_modules/**/*",
-      "web-shell/**/*"
-    ],
-    "mac": {
-      "category": "public.app-category.developer-tools",
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
-      ]
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": "always",
-      "createStartMenuShortcut": true,
-      "shortcutName": "OpenCodex"
-    },
-    "linux": {
-      "category": "Development",
-      "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    }
+    "@tauri-apps/cli": "2.13.0",
+    "esbuild": "0.25.12"
   }
 }

@@ -1,0 +1,129 @@
+import { icon, decorateIcons } from './icons.js';
+import { $ } from './dom.js';
+import { invoke, createActions } from './api.js';
+import { busy, applySnapshot, createPolling } from './state.js';
+import { createSettings } from './settings.js';
+import { createInstances } from './instances.js';
+import { createLogs } from './logs.js';
+import { locale, localize, setLocale, t } from './i18n.js';
+
+// 页面入口只装配视图、导航与系统窗口交互。
+const titles = {
+  instances: 'launcher.navigation.instances',
+  enhancements: 'launcher.navigation.enhancements',
+  logs: 'launcher.navigation.logs',
+  settings: 'launcher.navigation.settings'
+};
+let page = 'instances';
+const act = createActions({ render, notice });
+const settings = createSettings({ act, render, notice });
+decorateIcons();
+const instances = createInstances({ act, render, notice });
+const logs = createLogs(notice);
+function notice(message, failed = false) {
+  const node = $('instance-dialog').open && failed ? $('dialog-error') : $('notice');
+  node.textContent = message;
+  node.hidden = !message;
+  node.classList.toggle('error', failed);
+}
+function tickTimes() {
+  instances.tickTimes(page);
+}
+function renderLanguage() {
+  document.documentElement.lang = locale();
+  localize(document);
+  for (const nav of document.querySelectorAll('[data-page]')) {
+    nav.title = t(titles[nav.dataset.page]);
+    nav.setAttribute('aria-label', nav.title);
+  }
+  $('crumb').textContent = t(titles[page]);
+}
+function render(value) {
+  applySnapshot(value);
+  // 后端快照携带生效语言，先更新文案，再渲染依赖语言的动态视图。
+  if (locale() !== value.config.locale) {
+    setLocale(value.config.locale);
+    renderLanguage();
+  }
+  instances.render(value);
+  tickTimes();
+  settings.render(value.config, value.tokenPricingUpdatedAt);
+  logs.render(value);
+  for (const node of document.querySelectorAll('form button:not([type="button"]),#add'))
+    node.disabled = busy;
+}
+for (const nav of document.querySelectorAll('[data-page]')) {
+  nav.onclick = () => {
+    page = nav.dataset.page;
+    for (const node of document.querySelectorAll('.page')) node.hidden = node.id !== page;
+    for (const node of document.querySelectorAll('[data-page]'))
+      node.classList.toggle('active', node === nav);
+    $('crumb').textContent = t(titles[page]);
+    $('header-state').hidden = page !== 'instances';
+    $('add').hidden = page !== 'instances';
+    $('export-logs').hidden = page !== 'logs';
+    notice('');
+    if (page === 'enhancements') settings.showModels();
+  };
+}
+renderLanguage();
+function applyTheme() {
+  const dark = localStorage.getItem('oc.theme') === 'dark';
+  document.body.classList.toggle('dark', dark);
+  $('theme').replaceChildren(icon(dark ? 'moon' : 'sun'));
+}
+$('theme').onclick = () => {
+  localStorage.setItem('oc.theme', document.body.classList.contains('dark') ? 'light' : 'dark');
+  applyTheme();
+};
+applyTheme();
+$('source-code').onclick = () => act('open-source');
+// 设置入口和关于卡片共用更新状态，版本按钮也据此选择发布页。
+let updateAvailable = false;
+$('open-releases').onclick = () => act('open-releases', { latest: updateAvailable });
+
+// 首次打开和重新聚焦时各检查一次，独立于两秒一次的实例轮询。
+let checkingRelease = false;
+async function checkRelease() {
+  if (checkingRelease) return;
+  checkingRelease = true;
+  try {
+    updateAvailable = await invoke('check_release');
+    for (const tag of document.querySelectorAll('.update-tag')) tag.hidden = !updateAvailable;
+  } catch (error) {
+    console.warn('OpenCodex release check:', error);
+  } finally {
+    checkingRelease = false;
+  }
+}
+void checkRelease();
+window.addEventListener('focus', checkRelease);
+const syncForeground = createPolling({ invoke, render, notice, tickTimes });
+// 关于信息读取打包后的应用版本，与 Cargo 清单保持一致。
+window.__TAURI__.app
+  .getVersion()
+  .then((version) => {
+    $('app-version').textContent = `v${version}`;
+  })
+  .catch((error) => notice(String(error), true));
+try {
+  render(await invoke('status'));
+  syncForeground();
+} catch (error) {
+  notice(t('launcher.errors.initialConnection', { error: String(error) }), true);
+}
+
+// 标题栏只在非交互区域发起原生拖动；命令权限由 main capability 明确授权。
+document.addEventListener('mousedown', (event) => {
+  if (
+    event.button !== 0 ||
+    !event.target.closest('[data-window-drag]') ||
+    event.target.closest('button,input,select,textarea,a,summary')
+  )
+    return;
+  event.preventDefault();
+  void window.__TAURI__.window
+    .getCurrentWindow()
+    .startDragging()
+    .catch((error) => notice(String(error), true));
+});

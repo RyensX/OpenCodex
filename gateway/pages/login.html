@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>OpenCodex | {{ACCESS}}</title>
+<link rel="icon" type="image/png" href="/oc/brand.png">
+<style>
+/* 与启动器共用品牌色和表单层级，网页主题跟随系统。 */
+:root{color-scheme:light;--bg:#f7f7f8;--surface:#fff;--text:#202123;--muted:#858792;--border:#e7e8eb;--input-border:#d3d5db;--accent:#10a37f;--hover:#1a7f64;--focus:rgba(16,163,127,.2);--danger:#b42318;--shadow:0 8px 32px rgba(16,24,40,.04)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17181b;--surface:#222428;--text:#e8e9ed;--muted:#a0a3ae;--border:#34363e;--input-border:#474a54;--danger:#ffb4ab;--shadow:none}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{width:100%;max-width:392px}.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:24px;font-size:19px;font-weight:600;letter-spacing:-.3px}.brand img{border-radius:7px}.card{padding:28px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}h1{font-size:20px;line-height:1.4;letter-spacing:-.3px;margin:0 0 8px;font-weight:600}.description{margin:0 0 24px;color:var(--muted);font-size:13px}label{display:block;font-size:13px;font-weight:500;margin-bottom:8px}input{display:block;width:100%;height:42px;padding:0 12px;border:1px solid var(--input-border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;outline:none}input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus)}input[aria-invalid=true]{border-color:var(--danger)}button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:40px;margin-top:20px;border:0;border-radius:6px;background:var(--accent);color:white;font:inherit;font-size:14px;font-weight:600;cursor:pointer}button:hover:not(:disabled){background:var(--hover)}button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}button:disabled{opacity:.65;cursor:wait}button svg{width:16px;height:16px;flex-shrink:0}#error{margin:8px 0 0;color:var(--danger);font-size:12px;overflow-wrap:anywhere}#error:empty{display:none}.footnote{text-align:center;color:var(--muted);font-size:12px;margin:18px 8px 0}@media(max-width:440px){body{padding:20px}.card{padding:24px}}
+/* 标签允许长实例名称换行，保持窄屏表单宽度。 */
+.auth-heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:24px}.auth-heading h1{margin:0}.instance-tag{max-width:100%;padding:3px 9px;border:1px solid var(--border);border-radius:6px;font-size:12px;line-height:1.5;color:var(--text);background:var(--bg);overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><img src="/oc/brand.png" width="32" height="32" alt="">OpenCodex</div>
+<section class="card" aria-labelledby="title">
+<div class="auth-heading"><h1 id="title">{{ACCESS}}</h1><span class="instance-tag">{{INSTANCE_NAME}}</span></div>
+<form id="login" data-pending-label="{{SIGNING_IN}}" data-error-label="{{SIGN_IN_FAILED}}">
+<input id="password" aria-label="{{PASSWORD}}" name="password" type="password" autocomplete="current-password" placeholder="{{PASSWORD_PROMPT}}" aria-describedby="error" required autofocus>
+<p id="error" role="alert"></p>
+<button type="submit"><span id="submit-label">{{CONNECT}}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</form>
+</section>
+<p class="footnote">{{FOOTNOTE}}</p>
+</main>
+<script src="/oc/login.js"></script>
+</body>
+</html>

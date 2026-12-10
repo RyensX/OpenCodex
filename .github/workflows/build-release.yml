@@ -34,11 +34,11 @@ jobs:
 
           if [[ "$commit_subject" =~ ^chore:\ bump\ version\ to\ ([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             version="${BASH_REMATCH[1]}"
-            package_version="$(node --print "require('./package.json').version")"
+            package_version="$(node scripts/version.mjs)"
 
             # 提交中的版本必须与安装包版本一致，防止创建错误的 Tag 和 Release。
             if [[ "$version" != "$package_version" ]]; then
-              echo "Version mismatch: commit=$version, package.json=$package_version" >&2
+              echo "Version mismatch: commit=$version, Cargo.toml=$package_version" >&2
               exit 1
             fi
 
@@ -123,9 +123,9 @@ jobs:
 
       - name: Build ad-hoc signed DMG installers
         run: |
-          pnpm run build
-          # 安装包由后续 job 统一发布，禁止 electron-builder 在 CI 中自动上传。
-          pnpm exec electron-builder --mac dmg --${{ matrix.arch }} --config.mac.identity=- --publish never
+          pnpm run build:web
+          # 使用 Tauri 从根目录生成当前架构的应用与安装包。
+          node scripts/package.mjs --bundles app,dmg --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
 
       - name: Verify macOS signatures
         shell: bash
@@ -135,7 +135,7 @@ jobs:
           while IFS= read -r -d '' app_path; do
             codesign --verify --deep --strict --verbose=2 "$app_path"
             ((app_count += 1))
-          done < <(find release -mindepth 2 -maxdepth 2 -type d -name '*.app' -print0)
+          done < <(find src-tauri/target/release/bundle/macos -mindepth 1 -maxdepth 1 -type d -name '*.app' -print0)
 
           if (( app_count != 1 )); then
             echo "Unexpected application bundles: $app_count" >&2
@@ -147,7 +147,7 @@ jobs:
         with:
           # 外层 Artifact 名称携带完整提交哈希，内部 DMG 文件名保持不变。
           name: opencodex-macos-${{ matrix.arch }}-${{ github.sha }}
-          path: release/*.dmg
+          path: src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   build-windows:
@@ -174,18 +174,42 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build NSIS installer
+      - name: Run Windows checks and tests
         run: |
-          pnpm run build
-          # 安装包由后续 job 统一发布，禁止 electron-builder 在 CI 中自动上传。
-          pnpm exec electron-builder --win nsis --x64 --publish never
+          pnpm run check
+          pnpm test
+
+      - name: Build NSIS installer
+        run: pnpm run pack
+
+      - name: Verify installed Windows gateway
+        shell: pwsh
+        run: |
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*.exe
+          $installDir = Join-Path $env:RUNNER_TEMP 'OpenCodex Install'
+          $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          # 使用单独的配置目录，从安装位置检查网关是否能够响应。
+          $env:OPENCODEX_HOME = Join-Path $env:RUNNER_TEMP 'OpenCodex Test'
+          $app = Start-Process (Join-Path $installDir 'opencodex.exe') -ArgumentList '--headless' -PassThru
+          try {
+            for ($i = 0; $i -lt 30; $i++) {
+              if ($app.HasExited) { throw "Gateway exited with $($app.ExitCode)" }
+              try { $health = Invoke-RestMethod 'http://127.0.0.1:19448/oc/health' -TimeoutSec 1 } catch {}
+              if ($health.ready -is [bool]) { return }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "Installed gateway did not respond"
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+          }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v6
         with:
           # 外层 Artifact 名称携带完整提交哈希，内部 EXE 文件名保持不变。
           name: opencodex-windows-${{ github.sha }}
-          path: release/*.exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
   release:

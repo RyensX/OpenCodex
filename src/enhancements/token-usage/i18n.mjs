@@ -1,0 +1,42 @@
+import { createI18n } from '../../i18n.mjs';
+
+// 同一语义键对应简体中文和英文文案。
+export const messages = {
+  'enhancements.tokenUsage.title': ["Token统计", "Token usage"],
+  'enhancements.tokenUsage.description': ["显示每轮回复的 Token、缓存命中率和 API 估算费用", "Show tokens, cache hit rate, and estimated API cost for each reply."],
+  'enhancements.tokenUsage.prices.updatedAt': ["价格更新于 {date}", "Prices updated {date}"],
+  'enhancements.tokenUsage.prices.builtIn': ["当前使用内置价格", "Using built-in prices"],
+  'enhancements.tokenUsage.prices.refresh': ["更新价格", "Update prices"],
+  'enhancements.tokenUsage.prices.refreshing': ["正在更新…", "Updating…"],
+  'enhancements.tokenUsage.prices.updated': ["API 价格已更新", "API prices updated"],
+  'enhancements.tokenUsage.prices.refreshFailed': ["API 价格更新失败 {error}", "Could not update API prices: {error}"],
+  'enhancements.tokenUsage.errors.requestTimeout': ["Token 用量查询超时", "The token usage request timed out"],
+  'enhancements.tokenUsage.badge.loading': ["读取 Token 用量…", "Loading token usage…"],
+  'enhancements.tokenUsage.badge.empty': ["暂无 Token 数据", "Token data unavailable"],
+  'enhancements.tokenUsage.badge.input': ["输入 {count}", "In {count}"],
+  'enhancements.tokenUsage.badge.output': ["输出 {count}", "Out {count}"],
+  'enhancements.tokenUsage.badge.cache': ["缓存 {rate}", "Cache {rate}"],
+  'enhancements.tokenUsage.prices.unavailable': ["暂无价格", "Price unavailable"],
+  'enhancements.tokenUsage.tooltip.unavailable': ["暂无记录", "Unavailable"],
+  'enhancements.tokenUsage.tooltip.modelCalls': ["模型Step", "Model calls"],
+  'enhancements.tokenUsage.tooltip.input': ["输入用量", "Input tokens"],
+  'enhancements.tokenUsage.tooltip.output': ["输出用量", "Output tokens"],
+  'enhancements.tokenUsage.tooltip.cacheHit': ["缓存命中", "Cache hits"],
+  'enhancements.tokenUsage.tooltip.cacheHitCount': ["{count}（{rate}）", "{count} ({rate})"],
+  'enhancements.tokenUsage.tooltip.uncached': ["未命中输入", "Uncached input"],
+  'enhancements.tokenUsage.tooltip.cacheWrites': ["缓存写入", "Cache writes"],
+  'enhancements.tokenUsage.tooltip.inputCost': ["普通输入 {cost}", "Input {cost}"],
+  'enhancements.tokenUsage.tooltip.outputCost': ["输出 {cost}", "Output {cost}"],
+  'enhancements.tokenUsage.tooltip.cacheReadCost': ["缓存读取 {cost}", "Cache reads {cost}"],
+  'enhancements.tokenUsage.tooltip.cacheWriteCost': ["缓存写入 {cost}", "Cache writes {cost}"],
+  'enhancements.tokenUsage.tooltip.serviceTier': ["计费档位", "Service tier"],
+  'enhancements.tokenUsage.tooltip.assumedStandard': ["未知（按标准价估算）", "Unknown (Standard assumed)"],
+  'enhancements.tokenUsage.tooltip.estimatedCost': ["估算费用", "Estimated cost"],
+  'enhancements.tokenUsage.tooltip.costBreakdown': ["{total}（{details}）", "{total} ({details})"],
+  'enhancements.tokenUsage.tooltip.speed': ["输出速度", "Output speed"],
+  'enhancements.tokenUsage.tooltip.adjustedSpeed': ["{speed}（已扣除工具等待时间）", "{speed} (excludes tool wait time)"],
+  'enhancements.tokenUsage.errors.readFailed': ["无法读取 Token 用量", "Could not read token usage"],
+  'enhancements.tokenUsage.tooltip.model': ["模型", "Model"],
+};
+
+export const { t } = createI18n(messages);
