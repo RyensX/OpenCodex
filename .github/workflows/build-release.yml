@@ -191,12 +191,18 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
           # 使用单独的配置目录，从安装位置检查网关是否能够响应。
           $env:OPENCODEX_HOME = Join-Path $env:RUNNER_TEMP 'OpenCodex Test'
+          $configPath = Join-Path $env:OPENCODEX_HOME 'instances.json'
           $app = Start-Process (Join-Path $installDir 'opencodex.exe') -ArgumentList '--headless' -PassThru
           try {
             for ($i = 0; $i -lt 30; $i++) {
               if ($app.HasExited) { throw "Gateway exited with $($app.ExitCode)" }
-              try { $health = Invoke-RestMethod 'http://127.0.0.1:19448/oc/health' -TimeoutSec 1 } catch {}
-              if ($health.ready -is [bool]) { return }
+              # 首次启动时网关随机分配端口，等配置生成后再检查默认实例。
+              if (Test-Path -LiteralPath $configPath) {
+                $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+                $instance = $config.instances | Where-Object { $_.id -eq 'default' }
+                try { $health = Invoke-RestMethod "http://127.0.0.1:$($instance.webPort)/oc/health" -TimeoutSec 1 } catch {}
+                if ($health.ready -is [bool]) { return }
+              }
               Start-Sleep -Milliseconds 500
             }
             throw "Installed gateway did not respond"
