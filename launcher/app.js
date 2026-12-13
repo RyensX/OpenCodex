@@ -82,7 +82,7 @@ $('source-code').onclick = () => act('open-source');
 let updateAvailable = false;
 $('open-releases').onclick = () => act('open-releases', { latest: updateAvailable });
 
-// 首次打开和重新聚焦时各检查一次，独立于两秒一次的实例轮询。
+// 启动和重新聚焦时检查更新，持续运行期间每隔 24 小时再检查一次。
 let checkingRelease = false;
 async function checkRelease() {
   if (checkingRelease) return;
@@ -98,6 +98,7 @@ async function checkRelease() {
 }
 void checkRelease();
 window.addEventListener('focus', checkRelease);
+window.setInterval(checkRelease, 24 * 60 * 60 * 1000);
 const syncForeground = createPolling({ invoke, render, notice, tickTimes });
 // 关于信息读取打包后的应用版本，与 Cargo 清单保持一致。
 window.__TAURI__.app
