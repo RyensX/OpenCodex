@@ -2,7 +2,7 @@
 
 [中文](docs/README_ZN.md) | **English**
 
-OpenCodex is an add-on for Codex in the ChatGPT desktop app. Use a browser on your phone, tablet, or another computer to access and control Codex on your machine. Built-in enhancements make it easier to code with AI wherever you are.
+OpenCodex is an add-on for Codex(ChatGPT) desktop app. Use a browser on your phone, tablet, or another computer to access and control Codex on your machine. Built-in enhancements make it easier to code with AI wherever you are.
 
 ---
 
