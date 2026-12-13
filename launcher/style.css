@@ -234,6 +234,8 @@ select { appearance:none; -webkit-appearance:none; background-color:var(--surfac
 .instance-address .segments button { height:100%; padding:0 5px; border-radius:3px; font-size:11px; line-height:1; }
 .instance-address code { line-height:var(--address-line-height); font-size:11px; color:var(--secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .instance-address .icon-button { width:24px; height:24px; }
+/* 抵消二维码图标左侧的留白，让两段视觉间距一致。 */
+.instance-address .icon-button + .icon-button { margin-left:-6px; }
 .instance-metrics { display:flex; align-items:center; gap:15px; color:var(--muted); font-size:11px; white-space:nowrap; }
 .instance-message { padding:0 14px 10px; font-size:11px; color:var(--muted); }
 [data-window-drag] { user-select:none; -webkit-user-select:none; }
@@ -248,6 +250,9 @@ select { appearance:none; -webkit-appearance:none; background-color:var(--surfac
 .connection-link { padding:0; border:0; background:none; color:var(--accent-text); font-size:11px; }
 .connection-link:hover { text-decoration:underline; }
 /* 分隔线仅出现在相邻条目之间，最后一项不再产生多余底线。 */
+#address-qr-dialog { width:360px; overflow-wrap:anywhere; }
+#address-qr-dialog .dialog-body { text-align:center; }
+#address-qr-image { display:block; width:222px; max-width:100%; margin:0 auto 12px; image-rendering:pixelated; }
 #connections-list { padding:14px 24px 20px; }
 .connection-row { display:flex; align-items:center; gap:12px; padding:14px 0; }
 .connection-row + .connection-row { border-top:1px solid var(--border); }

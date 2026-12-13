@@ -67,6 +67,8 @@ export const messages = {
   'launcher.instances.accessLocal': ["本地", "Local"],
   'launcher.instances.accessLan': ["局域网", "LAN"],
   'launcher.instances.addressCopied': ["访问地址已复制", "Web address copied"],
+  'launcher.instances.addressQr': ["{name} 的访问二维码", "QR code for {name}"],
+  'launcher.instances.addressQrHint': ["如需用手机扫码访问，请先切换到局域网模式。", "Switch to LAN mode before scanning with your phone."],
   'launcher.instances.copyAddress': ["复制 {name} 的访问地址", "Copy web address for {name}"],
   'launcher.instances.sessionCount': ["{count} 个连接会话", "Sessions: {count}"],
   'launcher.instances.noSessions': ["当前没有连接会话", "No active sessions"],

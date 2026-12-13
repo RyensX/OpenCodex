@@ -14,6 +14,9 @@ importers:
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
 
 packages:
 
@@ -254,6 +257,9 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  qrcode-generator@2.0.4:
+    resolution: {integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==}
+
 snapshots:
 
   '@esbuild/aix-ppc64@0.25.12':
@@ -409,3 +415,5 @@ snapshots:
       '@esbuild/win32-arm64': 0.25.12
       '@esbuild/win32-ia32': 0.25.12
       '@esbuild/win32-x64': 0.25.12
+
+  qrcode-generator@2.0.4: {}

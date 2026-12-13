@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { $, element, button, duration } from './dom.js';
 import { icon } from './icons.js';
 import { invoke } from './api.js';
@@ -27,6 +28,18 @@ export function createInstances({ act, render, notice }) {
     'needs-cdp': 'launcher.instances.restartAndConnect',
     unknown: 'launcher.instances.unavailable'
   };
+  function showAddressQr(name, url, lan) {
+    // 按点击时卡片展示的地址生成二维码，与复制按钮保持一致。
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    $('address-qr-title').textContent = t('launcher.instances.addressQr', { name });
+    $('address-qr-image').src = qr.createDataURL(8);
+    $('address-qr-url').textContent = url;
+    $('address-qr-hint').hidden = lan;
+    $('address-qr-dialog').showModal();
+  }
+
   function instanceCard(instance, runtime) {
     const running = runtime.running,
       phase = runtime.connection.phase;
@@ -192,6 +205,16 @@ export function createInstances({ act, render, notice }) {
     copyUrl.title = t('launcher.instances.copyAddress', { name });
     copyUrl.setAttribute('aria-label', copyUrl.title);
     address.append(copyUrl);
+    const showQr = button(
+      '',
+      () => showAddressQr(name, runtime.url, instance.lan),
+      'qr',
+      'icon-button small'
+    );
+    showQr.title = t('launcher.instances.addressQr', { name });
+    showQr.setAttribute('aria-label', showQr.title);
+    showQr.setAttribute('aria-haspopup', 'dialog');
+    address.append(showQr);
     const metrics = element('div', 'instance-metrics');
     const sessions = t('launcher.instances.sessionCount', { count: runtime.clients });
     metrics.append(
@@ -249,6 +272,7 @@ export function createInstances({ act, render, notice }) {
       list.append(row);
     }
   }
+  $('close-address-qr').onclick = () => $('address-qr-dialog').close();
   $('close-connections').onclick = () => $('connections-dialog').close();
   let removingInstance = null;
   function openRemoveDialog(instance) {

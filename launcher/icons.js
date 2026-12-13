@@ -14,6 +14,7 @@ const paths = {
   account: 'M16 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M5 21v-2a7 7 0 0 1 14 0v2',
   play: 'm8 5 11 7-11 7z', link: 'm9 15 6-6 M7 14l-2 2a3 3 0 0 0 4 4l4-4 M11 8l4-4a3 3 0 0 1 4 4l-2 2',
   edit: 'm15 4 5 5 M4 20l1-6L16 3l5 5L10 19z', more: 'M5 12h.01 M12 12h.01 M19 12h.01',
+  qr: 'M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 15h2v2h-2z M21 15v2 M15 21h2 M21 20v1',
   close: 'm6 6 12 12 M6 18 18 6', copy: 'M8 8h12v13H8z M16 8V3H3v13h5',
   external: 'M14 3h7v7 M21 3 11 13 M10 5H4v15h15v-6', stop: 'M6 6h12v12H6z',
   check: 'm5 12 4 4L19 6', folder: 'M3 7V4h6l2 3h10v13H3z', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0',
