@@ -1,6 +1,12 @@
 // Rust 界面和诊断使用分层英文 ID，译文集中在对应条目。
 pub(super) fn lookup(id: &str) -> Option<[&'static str; 2]> {
     Some(match id {
+        "launcher.tray.show" => ["显示主窗口", "Show main window"],
+        "launcher.tray.instances" => ["实例管理", "Manage instances"],
+        "launcher.tray.start" => ["启动", "Start"],
+        "launcher.tray.stop" => ["停止", "Stop"],
+        "launcher.tray.disconnect" => ["断开", "Disconnect"],
+        "launcher.tray.quit" => ["退出 OpenCodex", "Quit OpenCodex"],
         "launcher.update.notification" => [
             "新版本 v{version} 已发布，可在「设置」的「关于」中查看。",
             "Version v{version} is available. See Settings → About for details.",

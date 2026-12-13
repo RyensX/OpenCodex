@@ -48,17 +48,23 @@ fn main() {
     let state = Arc::new(AppState::new(store));
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            app::tray::show(app);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state.clone())
-        .setup(move |_| {
+        .on_window_event(|window, event| {
+            // 关闭主窗口只隐藏界面，显式退出仍由 Exit 统一清理服务。
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && window.hide().is_ok() {
+                    api.prevent_close();
+                }
+            }
+        })
+        .setup(move |app| {
+            app::tray::install(app.handle(), &state)?;
             tauri::async_runtime::spawn(state.prices.clone().run());
             Ok(())
         })
@@ -71,6 +77,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect(locale.text("launcher.startup.tauriFailed"))
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Reopen { .. }) {
+                app::tray::show(app);
+            }
             if let tauri::RunEvent::Exit = event {
                 let state = app.state::<Arc<AppState>>();
                 tauri::async_runtime::block_on(state.stop_all());

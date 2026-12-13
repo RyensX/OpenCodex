@@ -10,7 +10,7 @@ tauri-build = { version = "2", features = [] }
 dunce = "1"
 flate2 = "1"
 sha2 = "0.11"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"

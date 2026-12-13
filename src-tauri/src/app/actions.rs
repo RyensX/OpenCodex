@@ -68,28 +68,40 @@ impl AppState {
         }
         let _operation = self.operations.lock().await;
         let p = payload.unwrap_or(json!({}));
-        match action.as_str() {
-            "connect" => self.connect(instance_id(&p)?).await?,
+        // 操作结束后从实际状态更新托盘，覆盖设置保存时的服务重启。
+        let result = self.apply(&app, &action, &p).await;
+        if matches!(
+            action.as_str(),
+            "launch" | "connect" | "disconnect" | "add" | "edit" | "remove" | "save"
+        ) {
+            super::tray::refresh(&app, self).await;
+        }
+        result
+    }
+
+    async fn apply(&self, app: &tauri::AppHandle, action: &str, p: &Value) -> Result<Value> {
+        match action {
+            "connect" => self.connect(instance_id(p)?).await?,
             "disconnect" => {
-                if let Some(result) = self.disconnect(&p).await? {
+                if let Some(result) = self.disconnect(p).await? {
                     return Ok(result);
                 }
             }
-            "add" => self.add(&p).await?,
-            "edit" => self.edit(&p).await?,
+            "add" => self.add(p).await?,
+            "edit" => self.edit(p).await?,
             "reuse-rules" => {
-                if let Some(result) = self.reuse_rules(&p, &app).await? {
+                if let Some(result) = self.reuse_rules(p, app).await? {
                     return Ok(result);
                 }
             }
-            "remove" => self.remove(&p).await?,
+            "remove" => self.remove(p).await?,
             "launch" => {
-                if let Some(result) = self.launch(&p).await? {
+                if let Some(result) = self.launch(p).await? {
                     return Ok(result);
                 }
             }
-            "save" => self.save(&p).await?,
-            "remove-connection" => self.remove_connection(&p).await?,
+            "save" => self.save(p).await?,
+            "remove-connection" => self.remove_connection(p).await?,
             "open-source" | "open-releases" => {
                 // 使用 GitHub 的 latest 跳转到最新正式版，外链地址由启动器固定提供。
                 use tauri_plugin_opener::OpenerExt;
@@ -103,7 +115,7 @@ impl AppState {
                 app.opener().open_url(url, None::<&str>).map_err(err)?;
             }
             "copy-url" | "open" => {
-                let id = instance_id(&p)?;
+                let id = instance_id(p)?;
                 let snapshot = self.snapshot().await;
                 let url = snapshot["runtimes"][id]["url"]
                     .as_str()

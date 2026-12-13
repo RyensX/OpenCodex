@@ -6,6 +6,7 @@ mod settings;
 mod status;
 #[cfg(test)]
 mod tests;
+pub mod tray;
 use crate::{
     auth, config::Store, enhancements::token_usage::Prices, gateway, locale::Locale, process,
 };
