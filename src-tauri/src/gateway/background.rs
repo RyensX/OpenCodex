@@ -47,7 +47,6 @@ pub(super) async fn relay(
                                 g.mark_release_opened(version).await;
                             }
                         } else if frame["op"] == "attached" {
-                            g.reset_changed.notify_one();
                             g.attachment.update_settings(g.enhancement_settings().await).await;
                             let records = g.routes.lock().await.clone();
                             for record in records { g.attachment.route(&record).await; }

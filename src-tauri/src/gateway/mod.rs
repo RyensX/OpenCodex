@@ -1,5 +1,4 @@
 //! 单实例网关装配和后台任务；协议、文件与连接管理由子模块负责。
-mod auto_reset;
 mod background;
 mod bootstrap;
 mod connections;
@@ -29,7 +28,6 @@ pub struct Gateway {
     connections: Connections,
     tickets: Mutex<HashMap<String, Ticket>>,
     pub settings: RwLock<Value>,
-    reset_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
     prices: Arc<Prices>,
     usage: UsageSource,
@@ -83,7 +81,6 @@ impl Gateway {
             connections: Connections::default(),
             tickets: Mutex::new(HashMap::new()),
             settings: RwLock::new(settings),
-            reset_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::new(()),
             prices,
             usage,
@@ -134,7 +131,6 @@ impl Gateway {
             events,
             rx.clone(),
         )));
-        tasks.push(tokio::spawn(auto_reset::run(g.clone(), rx.clone())));
         tasks.push(tokio::spawn(background::sweep(g.clone(), rx.clone())));
         tasks.push(tokio::spawn(background::sync_enhancements(
             g.clone(),
@@ -174,15 +170,7 @@ impl Gateway {
         }
     }
     pub async fn update_settings(&self, settings: Value) {
-        {
-            let mut current = self.settings.write().await;
-            let changed =
-                current["enhancements"]["autoReset"] != settings["enhancements"]["autoReset"];
-            *current = settings;
-            if changed {
-                self.reset_changed.notify_one();
-            }
-        }
+        *self.settings.write().await = settings;
         self.publish_settings().await;
     }
     pub(super) async fn locale(&self) -> crate::locale::Locale {

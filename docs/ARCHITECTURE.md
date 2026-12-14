@@ -73,7 +73,13 @@ src/
     ├── client.mjs           客户端插件装配与心跳调度
     ├── launcher.mjs         启动器共享服务装配与方法分发
     ├── web.mjs              网页专属插件装配
-    ├── auto-reset/          客户端查卡与兑换接口
+    ├── auto-reset/
+    │   ├── client.mjs       客户端启停与依赖装配
+    │   ├── launcher.mjs     启动器共享服务装配
+    │   ├── controller.mjs   检查轮次、提交与取消
+    │   ├── credits.mjs      重置卡服务适配
+    │   ├── plan.mjs         调度、补查与重试
+    │   └── deduplication.mjs  跨实例占用和成功记录
     ├── release-tag/         公共版本提示与客户端、网页打开方式
     ├── local.mjs            本机消息接口发现、拦截与卸载恢复
     ├── shared/

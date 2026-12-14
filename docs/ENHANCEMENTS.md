@@ -26,6 +26,22 @@
 - **根据复杂度组织文件。** 辅助模块和子目录可以自由命名。简单的生命周期映射可以留在入口，独立的业务规则提取为模块。避免按行数机械划分文件，也避免把全部逻辑搬到单个控制器里。
 - **优先复用。** 先查找已有的运行时能力和 `shared/` 模块。只有多个插件确实需要同一能力时，再将其从插件内部提取到共享层。
 
+以自动重置为例，调整去重容量时只需查看启动器入口和去重模块，修改选卡时间窗口时只需查看调度策略与选卡规则。
+
+```text
+auto-reset/
+├── client.mjs          装配客户端能力，响应启停
+├── launcher.mjs        装配共享服务，连接成功计数
+├── controller.mjs      协调检查、提交、超时与取消
+├── credits.mjs         适配官方接口，筛选及使用卡
+├── plan.mjs            管理时间窗口、补查和重试计划
+├── deduplication.mjs   管理跨实例占用和成功记录的 LRU
+├── manifest.mjs        声明开关
+└── i18n.mjs            提供词条和动态说明
+```
+
+审查时可用两个问题判断模块边界是否清晰。改变一条业务规则需要修改哪些文件？卸载时，哪个模块负责释放这条规则使用的资源？
+
 ## 最小示例
 
 例如为客户端和网页增加一个可开关的页面标记，可以按以下方式组织。
@@ -99,7 +115,7 @@ export function pageMarker(root) {
 
 - [发现模块](../scripts/enhancements.mjs) 只扫描 `src/enhancements/` 下的直接子目录，跳过 `shared/`。每个插件至少提供一个标准入口。业务辅助文件自由命名，由入口按需导入。
 - `manifest.mjs` 可选。省略时仍装配入口，启动器不生成开关。清单由 Node 在构建时读取，应仅导出数据。默认导出对象支持下表字段。
-- `i18n.mjs` 的 `messages` 自动合并到启动器词典。提供开关时请提供 `enhancements.<id>.title` 和 `enhancements.<id>.description`。动态说明可额外导出 `describe(config, t)` 返回字符串。插件内部的页面文案可复用 [createI18n](../src/i18n.mjs)。
+- `i18n.mjs` 的 `messages` 自动合并到启动器词典。提供开关时请提供 `enhancements.<id>.title` 和 `enhancements.<id>.description`。动态说明可额外导出 `describe(config, t)` 返回字符串，参见 [自动重置词条](../src/enhancements/auto-reset/i18n.mjs)。插件内部的页面文案可复用 [createI18n](../src/i18n.mjs)。
 - 同一目录的各入口共享 ID。不同插件保持 ID 唯一。各环境按 `order` 升序、同序按 ID 排列。开关控制业务是否生效，工厂会在装配时执行，插件负责响应启停。
 - 构建通过 esbuild 虚拟模块生成入口、设置与词条清单。宿主使用生成的 `dist/enhancement-defaults.json` 初始化开关、补齐旧配置并校验布尔值。已有用户选择优先。普通插件无需编辑公共注册文件、启动器列表或 Rust 配置代码。
 
@@ -156,6 +172,8 @@ export function pageMarker(root) {
 标准开关由清单生成。需要扩展设置时，`launcher.mjs` 返回的服务对象可提供 `mountSettings(context)`。普通扩展可使用 `row`、`label`、`toggle` 添加附属控件，参考 [Token 价格设置](../src/enhancements/token-usage/settings.mjs)。独立面板声明 `customPanel: true`，自行提供 `feature-<id>` 开关，参考 [智能调度设置](../src/enhancements/smart-routing/settings.mjs)。
 
 设置面板可返回 `show()`、`render(snapshot, editing)` 和 `input(field, group, key, settings)`。输入处理函数只处理自己的字段，写入草稿后返回 `true`，由公共保存队列提交。使用 `import.meta.headless` 在构建时排除仅限窗口的设置界面，保留命令行模式所需的共享服务。
+
+可对照自动重置的[客户端入口](../src/enhancements/auto-reset/client.mjs)与[启动器入口](../src/enhancements/auto-reset/launcher.mjs)，查看[检查控制器](../src/enhancements/auto-reset/controller.mjs)如何调用[共享去重服务](../src/enhancements/auto-reset/deduplication.mjs)。
 
 ## 开发与验证
 

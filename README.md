@@ -83,7 +83,7 @@ You can enable these features individually in the launcher.
 | Token usage | When Codex reports usage | Shows input and output token counts, the cache hit rate, and estimated API cost below each reply. |
 | Context details | When you hover over or click the context indicator beside the input box | Shows context usage, a breakdown by category, and cache statistics. |
 | Quota indicator | When the sidebar shows the quota ring | Displays the lowest remaining quota percentage in the center of the ring. |
-| Auto reset | Every hour across all running instances | Automatically uses one reset credit per account if it expires by the next check, choosing the earliest to expire so it won’t go to waste. |
+| Auto reset | Every 30 minutes across running instances | Uses one available credit per check, earliest expiry first. The cutoff is 5 minutes after the next scheduled check. Retries and extra checks use the same cutoff. |
 | Markdown display | When viewing assistant replies | Renders bold markup in Chinese text and makes bold text easier to see. |
 | Sort projects by recent activity | When viewing the sidebar project list | Orders projects by their most recent chat activity, with the most recently used project first. |
 | Download linked local files | When you right-click a local file link in a chat in the browser | Lets you download the file from the computer running Codex to your current device. |
