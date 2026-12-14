@@ -25,6 +25,9 @@ const settings = plugins.filter(plugin => plugin.manifest).map(({ id, manifest }
 }));
 export const defaults = Object.fromEntries(settings.map(item => [item.id, item.defaultEnabled]));
 
+// 网页模块执行前的适配规则由插件提供，网关仅负责在资源返回前应用。
+export const webPatches = plugins.flatMap(({ manifest }) => manifest?.webPatches ?? []);
+
 function registry(name) {
   if (name === 'settings') return 'export default ' + JSON.stringify(settings);
   const filename = name + '.mjs';

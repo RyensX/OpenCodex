@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<style></style>
+<main></main>
+<script>
+// 每次加载独立握手，重新挂载时不依赖上一份文档的脚本和端口。
+function connect(event) {
+  if (event.source !== parent || parent === window || event.origin !== location.origin) return;
+  if (event.data !== 'oc-fragment-connect') return;
+  window.removeEventListener('message', connect);
+  const port = event.ports[0];
+  port.addEventListener('message', ({ data }) => render(data, port), { once: true });
+  port.start();
+  port.postMessage(new URLSearchParams(location.search).get('mount'));
+}
+function render({ fragment, styles, theme }, port) {
+  document.querySelector('style').textContent = styles;
+  document.documentElement.style.colorScheme = theme;
+  const root = document.querySelector('main');
+  root.innerHTML = fragment;
+  new ResizeObserver(() => port.postMessage(root.getBoundingClientRect().height)).observe(root);
+  // innerHTML 中的脚本默认不执行，在当前隔离文档中依次激活。
+  for (const source of root.querySelectorAll('script')) {
+    const script = document.createElement('script');
+    for (const attr of source.attributes) script.setAttribute(attr.name, attr.value);
+    script.async = false;
+    script.textContent = source.textContent;
+    source.replaceWith(script);
+  }
+}
+window.addEventListener('message', connect);
+</script>

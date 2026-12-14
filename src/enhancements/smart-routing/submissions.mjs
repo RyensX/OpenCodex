@@ -13,14 +13,20 @@ export function submission(method,args,encoded=false){
   const clientId=value.clientUserMessageId||value.message?.clientUserMessageId||value.message?.id||context.clientUserMessageId;
   return {value,context,input,text,clientId,threadId:value.conversationId||context.threadId||(typeof args[0]==='string'?args[0]:undefined),hostId:context.hostId||value.hostId||'local'};
 }
-export function applySubmission(args,info,route){
-  const context={...info.context};
-  if(context.collaborationMode)context.collaborationMode={...context.collaborationMode,settings:{...context.collaborationMode.settings,model:route.model,reasoning_effort:route.effort}};
-  else {context.model=route.model;context.effort=route.effort;}
-  if('model' in context)context.model=route.model;
-  if('reasoningEffort' in context)context.reasoningEffort=route.effort;
-  if('effort' in context)context.effort=route.effort;
-  if('firstTurnReasoningEffort' in context)context.firstTurnReasoningEffort=route.effort;
+export function applySubmission(args, info, route, extendTurnContext) {
+  let context = info.context;
+  if (route) {
+    context = { ...context };
+    if(context.collaborationMode)context.collaborationMode={...context.collaborationMode,settings:{...context.collaborationMode.settings,model:route.model,reasoning_effort:route.effort}};
+    else {context.model=route.model;context.effort=route.effort;}
+    if('model' in context)context.model=route.model;
+    if('reasoningEffort' in context)context.reasoningEffort=route.effort;
+    if('effort' in context)context.effort=route.effort;
+    if('firstTurnReasoningEffort' in context)context.firstTurnReasoningEffort=route.effort;
+  }
+  // 续聊的会话 ID 可能在外层消息上，只供插件选取策略，不改写请求字段。
+  if (extendTurnContext) context = extendTurnContext(context, info.threadId);
+  if (context === info.context) return args;
   const value=info.value.message?{...info.value,message:{...info.value.message,context}}:context;
   return args.map(arg=>arg===info.value?value:arg);
 }

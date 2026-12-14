@@ -6,7 +6,7 @@ import { turnRoutes } from './turns.mjs';
 import { ModelClassifier } from './classifier.mjs';
 
 // 管线负责提交去重和协议处理顺序，模型选择与轮次关联各自管理状态。
-export function routingPipeline(initial, { send, publishRoute, schedule, routingAdapter }, createView) {
+export function routingPipeline(initial, { send, publishRoute, schedule, routingAdapter, extendTurnContext }, createView) {
   let disposed = false;
   const rpcJobs = new Map();
   const turns = turnRoutes(schedule, publishRoute);
@@ -29,12 +29,11 @@ export function routingPipeline(initial, { send, publishRoute, schedule, routing
     async prepareSubmission(method, args, encoded = false, hostId) {
       if (disposed) throw Error(t('enhancements.errors.connectionClosed'));
       const info = submission(method, args, encoded);
-      if (
-        !info ||
-        !settings.enhancements.smartRouting ||
-        (!router.defaultAuto && !router.threads.has(info.threadId))
-      )
-        return args;
+      if (!info) return args;
+      // 普通模型也可以接收应用上下文，只有选路本身依赖智能调度开关。
+      const submit = route => applySubmission(args, info, route, extendTurnContext);
+      if (!settings.enhancements.smartRouting || (!router.defaultAuto && !router.threads.has(info.threadId)))
+        return submit();
       info.hostId = hostId || info.hostId;
       const key = info.clientId ? JSON.stringify([info.hostId, info.clientId]) : null;
       let job = key && rpcJobs.get(key);
@@ -49,9 +48,9 @@ export function routingPipeline(initial, { send, publishRoute, schedule, routing
       }
       const route = await job;
       if (disposed) throw Error(t('enhancements.errors.connectionClosed'));
-      if (!route) return args;
+      if (!route) return submit();
       turns.rememberSubmission(info.clientId, route, info.hostId);
-      return applySubmission(args, info, route);
+      return submit(route);
     },
     async rpcOutgoing(value) {
       const call = Array.isArray(value) && value[0] === 'push' && value[1];
@@ -78,6 +77,12 @@ export function routingPipeline(initial, { send, publishRoute, schedule, routing
         route = await classifier.classify(value, settings, router.catalog);
       if (disposed) throw Error(t('enhancements.errors.connectionClosed'));
       const result = router.before(value, route);
+      const { method, params } = value?.request ?? {};
+      // 旧版直接提交 turn/start，不经过管理器的 prepareSubmission。
+      if (method === 'turn/start' && params?.input?.some(item => item?.text?.trim()) && result.message) {
+        const request = result.message.request;
+        request.params = extendTurnContext(request.params);
+      }
       if (value?.request?.method === 'turn/start' && router.isAutomatic(value))
         turns.rememberRequest(value, router.lastRoute);
       schedule();

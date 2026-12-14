@@ -1,5 +1,5 @@
 //! HTTP 参数、认证与资源响应；路由判断顺序保持不变。
-use super::bootstrap::expose_host_initializer;
+use super::bootstrap::{adapt_web_script, module_resource, version_modules};
 use super::files::{download, file_action};
 use super::Gateway;
 use crate::{
@@ -246,6 +246,27 @@ async fn dispatch(
         );
         return Ok(r);
     }
+    // 片段脚本只在独立的不透明来源中执行，主应用的 CSP 保持不变。
+    if path == "/oc/fragment-frame" && method == "GET" {
+        let mut frame = response(
+            200,
+            "text/html; charset=utf-8",
+            include_str!("../../../gateway/pages/fragment.html"),
+        );
+        frame.headers_mut().insert(
+            "content-security-policy",
+            concat!(
+                "sandbox allow-scripts; default-src 'none'; base-uri 'none'; ",
+                "frame-ancestors 'self'; form-action 'none'; style-src 'unsafe-inline'; ",
+                // 历史图表按版本导入官方绘图库，仅允许隔离页加载图表目录中的脚本。
+                "script-src 'unsafe-inline' https://persistent.oaistatic.com/plugins/visualize/charts/; ",
+                "img-src data: blob:; font-src data:"
+            )
+            .parse()
+            .unwrap(),
+        );
+        return Ok(frame);
+    }
     if path == "/oc/settings" {
         return Ok(json_response(200, g.settings.read().await.clone()));
     }
@@ -318,6 +339,7 @@ async fn dispatch(
             &[("{{CONNECTING}}", locale.text("gateway.wait.page.title"))],
         ));
     }
+    let resource = module_resource(&resource);
     let (status, kind, mut bytes) = if g.fixture {
         (
             200,
@@ -330,22 +352,22 @@ async fn dispatch(
             .resource(if resource == "/" {
                 "/index.html"
             } else {
-                &resource
+                resource
             })
             .await?;
         if path != "/" && path != "/index.html" {
             if r.status == 200 && (path.ends_with(".js") || path.ends_with(".mjs")) {
-                if let Some(source) = expose_host_initializer(&r.bytes) {
+                if let Some(source) = adapt_web_script(&r.bytes) {
                     let asset = Asset::new(r.status, r.kind, source.into(), Policy::Revalidate);
                     return Ok(asset_response(asset, Policy::Revalidate));
                 }
             }
-            return Ok(asset_response(r, policy(&resource)));
+            return Ok(asset_response(r, policy(resource)));
         }
         (r.status, r.kind, r.bytes.to_vec())
     };
     if path == "/" || path == "/index.html" {
-        let html = String::from_utf8(bytes).map_err(err)?;
+        let html = version_modules(&String::from_utf8(bytes).map_err(err)?);
         let re = regex::Regex::new(r"(?i)<head(?:\s[^>]*)?>").unwrap();
         bytes = re
             .replace(&html, "$0<script src=\"/oc/bootstrap.js\"></script>")

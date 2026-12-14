@@ -17,12 +17,22 @@ export function enhancements(initial, send, publishRoute, createPlatform) {
       requestAnimationFrame(render);
     }
   };
-  const context = { settings: initial, send, publishRoute, schedule };
+  // 各插件只提供本轮新增的上下文，合并时保留宿主和其他插件的指令。
+  function extendTurnContext(turn, threadId = turn.threadId ?? turn.conversationId) {
+    let additionalContext = turn.additionalContext;
+    for (const feature of contributors) {
+      const fields = feature.turnContext(turn, threadId);
+      if (fields) additionalContext = { ...additionalContext, ...fields };
+    }
+    return additionalContext === turn.additionalContext ? turn : { ...turn, additionalContext };
+  }
+  const context = { settings: initial, send, publishRoute, schedule, extendTurnContext };
   const platform = createPlatform(context);
   const common = new Map(entries.map(({ id, create }) => [
     id, create({ ...context, ...platform.provides, id })
   ]));
   const features = [...common.values(), ...(platform.features ?? [])];
+  const contributors = features.filter(feature => feature.turnContext);
   // 提交管线优先消费内部消息，普通插件共享其余通知。
   const pipeline = features.find(feature => typeof feature.prepareSubmission === 'function');
   function render() {

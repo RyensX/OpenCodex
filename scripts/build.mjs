@@ -1,5 +1,5 @@
 import { build as bundle } from 'esbuild';
-import { defaults, enhancementPlugin } from './enhancements.mjs';
+import { defaults, enhancementPlugin, webPatches } from './enhancements.mjs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -7,6 +7,7 @@ const build = options => bundle({ ...options, plugins: [enhancementPlugin] });
 await mkdir(root + 'dist', { recursive: true });
 // Rust 编译时嵌入开关默认值，运行时无需扫描插件目录。
 await writeFile(root + 'dist/enhancement-defaults.json', JSON.stringify(defaults));
+await writeFile(root + 'dist/web-patches.json', JSON.stringify(webPatches));
 // 启动器打包时直接引用各增强功能的词条，发布目录只保留浏览器运行所需的文件。
 const launcher = root + 'dist/launcher/';
 await mkdir(launcher, { recursive: true });
