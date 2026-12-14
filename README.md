@@ -87,6 +87,7 @@ You can enable these features individually in the launcher.
 | Markdown display | When viewing assistant replies | Renders bold markup in Chinese text and makes bold text easier to see. |
 | Sort projects by recent activity | When viewing the sidebar project list | Orders projects by their most recent chat activity, with the most recently used project first. |
 | Download linked local files | When you right-click a local file link in a chat in the browser | Lets you download the file from the computer running Codex to your current device. |
+| Interface improvements | When viewing the sidebar or a next-message suggestion | Adds a button beside Activity view to locate the current chat. Whenever Codex suggests a message, the Tab hint stays visible. Click or tap the hint to accept the suggestion. |
 | Mobile optimization | When using a mobile device | Reduces overlap from the on-screen keyboard, closes the sidebar after you select a chat, and opens the context menu when you long-press a link. |
 | iOS viewport support | When using a browser on iOS | Adapts to changes in the visible browser height and respects the bottom safe area. |
 

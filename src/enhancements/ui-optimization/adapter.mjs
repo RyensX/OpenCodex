@@ -75,3 +75,27 @@ export function projectAction(id) {
     if (more) return { control: more, step: 'more' };
   }
 }
+
+// 官方在首次采纳后省略提示。沿用其内联标签和样式，让编辑器负责换行和间距。
+export function predictionContents() {
+  return document.querySelectorAll('[contenteditable="true"] [data-cumberbatch] > .cumberbatch-content');
+}
+
+export function mountPredictionHint(content, label) {
+  const native = content.nextElementSibling;
+  if (native) return { hint: native };
+
+  const hint = document.createElement('span');
+  hint.className = 'pointer-events-none inline-block rounded-[7px] bg-text/3 px-1.75 py-0.5 text-sm leading-4 font-normal whitespace-nowrap text-text-tertiary/50 select-none';
+  hint.contentEditable = 'false';
+  hint.textContent = label;
+  content.classList.add('me-1.5');
+  content.after(hint);
+  return {
+    hint,
+    remove() {
+      hint.remove();
+      content.classList.remove('me-1.5');
+    }
+  };
+}
