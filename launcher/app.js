@@ -2,6 +2,8 @@ import { icon, decorateIcons } from './icons.js';
 import { $ } from './dom.js';
 import { invoke, createActions } from './api.js';
 import { busy, applySnapshot, createPolling } from './state.js';
+import { createLauncher } from '../src/enhancements/launcher.mjs';
+import { connectEnhancements } from './enhancements.js';
 import { createSettings } from './settings.js';
 import { createInstances } from './instances.js';
 import { createLogs } from './logs.js';
@@ -15,8 +17,10 @@ const titles = {
   settings: 'launcher.navigation.settings'
 };
 let page = 'instances';
+// 主窗口的设置扩展和跨实例请求使用同一个插件实例。
+const enhancements = createLauncher({ increment: key => invoke('increment_counter', { key }) });
 const act = createActions({ render, notice });
-const settings = createSettings({ act, render, notice });
+const settings = createSettings({ act, render, notice, enhancements });
 decorateIcons();
 const instances = createInstances({ act, render, notice });
 const logs = createLogs(notice);
@@ -45,9 +49,10 @@ function render(value) {
     setLocale(value.config.locale);
     renderLanguage();
   }
+  enhancements.update(value.config.settings);
   instances.render(value);
   tickTimes();
-  settings.render(value.config, value.tokenPricingUpdatedAt);
+  settings.render(value);
   logs.render(value);
   for (const node of document.querySelectorAll('form button:not([type="button"]),#add'))
     node.disabled = busy;
@@ -63,7 +68,7 @@ for (const nav of document.querySelectorAll('[data-page]')) {
     $('add').hidden = page !== 'instances';
     $('export-logs').hidden = page !== 'logs';
     notice('');
-    if (page === 'enhancements') settings.showModels();
+    if (page === 'enhancements') settings.show();
   };
 }
 renderLanguage();
@@ -108,6 +113,7 @@ window.__TAURI__.app
   })
   .catch((error) => notice(String(error), true));
 try {
+  await connectEnhancements(enhancements, notice);
   render(await invoke('status'));
   syncForeground();
 } catch (error) {

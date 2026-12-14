@@ -1,27 +1,12 @@
-import { messages as smartRouting } from '../src/enhancements/smart-routing/i18n.mjs';
-import { messages as tokenUsage } from '../src/enhancements/token-usage/i18n.mjs';
-import { messages as contextDetails } from '../src/enhancements/context-details/i18n.mjs';
-import { messages as autoReset } from '../src/enhancements/auto-reset/i18n.mjs';
-import { messages as quotaDisplay } from '../src/enhancements/quota-display/i18n.mjs';
-import { messages as markdownDisplay } from '../src/enhancements/markdown-display/i18n.mjs';
-import { messages as recentProjects } from '../src/enhancements/recent-projects/i18n.mjs';
-import { messages as localFileDownload } from '../src/enhancements/local-file-download/i18n.mjs';
-import { messages as mobileOptimization } from '../src/enhancements/mobile-optimization/i18n.mjs';
-import { messages as iosViewport } from '../src/enhancements/ios-viewport/i18n.mjs';
+import dictionaries from 'enhancements:i18n';
 
-// 启动器使用各增强功能包提供的设置文案。
+// 设置词条按插件顺序合并，动态说明由各插件按快照生成。
+export const descriptions = new Map(dictionaries
+  .filter(({ dictionary }) => dictionary.describe)
+  .map(({ id, dictionary }) => [id, dictionary.describe]));
+
 export const messages = {
-  ...smartRouting,
-  ...tokenUsage,
-  ...contextDetails,
-  ...quotaDisplay,
-  ...autoReset,
-  ...markdownDisplay,
-  ...recentProjects,
-  ...localFileDownload,
-  ...mobileOptimization,
-  ...iosViewport,
-
+  ...Object.assign({}, ...dictionaries.map(({ dictionary }) => dictionary.messages)),
   'launcher.navigation.label': ["主导航", "Main navigation"],
   'launcher.navigation.toggleTheme': ["切换深浅主题", "Toggle light or dark theme"],
   'launcher.navigation.instances': ["实例管理", "Instances"],

@@ -1,7 +1,7 @@
 const creditsPath = '/wham/rate-limit-reset-credits';
 
 // 从已附着的桌面对象中复用官方请求服务，登录信息留在客户端。
-export function autoReset(objects) {
+function autoReset(objects) {
   const service = objects.find(value => {
     try {
       return Object.hasOwn(value, 'CodexRequest') &&
@@ -31,4 +31,9 @@ export function autoReset(objects) {
       return result.code;
     }
   };
+}
+
+// 通过客户端入口向现有网关调度任务提供查卡和兑换接口。
+export default function create({ objects }) {
+  return { host: { autoReset: autoReset(objects) } };
 }

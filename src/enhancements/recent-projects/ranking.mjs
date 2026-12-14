@@ -64,3 +64,23 @@ export function stableOrder(values, score) {
     .sort((a, b) => score(b.value) - score(a.value) || a.index - b.index)
     .map((item) => item.value);
 }
+
+// 将本机项目和关联的云端项目归并到同一排序键，保留已有顺序作为同分依据。
+export function rankedProjectKeys(original, projects, threads, assignments) {
+  const scores = liveScores(projects, threads, assignments);
+  const aliases = new Map(),
+    keyScores = new Map();
+  for (const [id, project] of projects) {
+    const canonical = project.chatGptBacking?.projectId
+      ? 'chatgpt:project:' + project.chatGptBacking.projectId
+      : 'codex:project:' + id;
+    aliases.set('codex:project:' + id, canonical);
+    aliases.set(canonical, canonical);
+    keyScores.set(canonical, Math.max(keyScores.get(canonical) || 0, scores.get(id) || 0));
+  }
+  const values = [
+    ...new Set([...original.map((value) => aliases.get(value) || value), ...keyScores.keys()])
+  ];
+  const score = (value) => keyScores.get(value) || 0;
+  return stableOrder(values, score);
+}

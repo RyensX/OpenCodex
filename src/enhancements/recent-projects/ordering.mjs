@@ -1,11 +1,10 @@
 import {
   list,
-  liveScores,
+  rankedProjectKeys,
   orderKey as key,
   preferencesKey,
   recentMode,
   sortKey,
-  stableOrder,
   threadTime
 } from './ranking.mjs';
 import { walkValues } from '../shared/messages.mjs';
@@ -41,22 +40,7 @@ export function projectOrdering(initial, emit) {
       publish(original);
       return;
     }
-    const scores = liveScores(projects, threads, assignments);
-    const aliases = new Map(),
-      keyScores = new Map();
-    for (const [id, project] of projects) {
-      const canonical = project.chatGptBacking?.projectId
-        ? 'chatgpt:project:' + project.chatGptBacking.projectId
-        : 'codex:project:' + id;
-      aliases.set('codex:project:' + id, canonical);
-      aliases.set(canonical, canonical);
-      keyScores.set(canonical, Math.max(keyScores.get(canonical) || 0, scores.get(id) || 0));
-    }
-    const values = [
-      ...new Set([...original.map((value) => aliases.get(value) || value), ...keyScores.keys()])
-    ];
-    const score = (value) => keyScores.get(value) || 0;
-    publish(stableOrder(values, score));
+    publish(rankedProjectKeys(original, projects, threads, assignments));
   }
   const schedule = () => {
     if (!queued && !disposed) {

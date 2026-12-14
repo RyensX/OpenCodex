@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
+import { enhancementPlugin } from '../scripts/enhancements.mjs';
 import {createGraphCodec} from '../src/bridge/graph.mjs';
 
 const channel = 'codex_desktop:get-initial-sidebar-bootstrap';
@@ -22,7 +23,7 @@ const settle = () => new Promise(resolve=>setImmediate(resolve));
 async function environment(entry) {
   // 从源码打包正式入口，替身只提供宿主传输和启动阶段所需的 DOM。
   const {outputFiles} = await build({entryPoints:[fileURLToPath(new URL(entry,import.meta.url))],
-    bundle:true,write:false,format:'iife',globalName:'entry'});
+    plugins:[enhancementPlugin],bundle:true,write:false,format:'iife',globalName:'entry'});
   const messages = [];
   const noop = ()=>{};
   const page = vm.createContext({

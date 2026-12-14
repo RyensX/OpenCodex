@@ -21,12 +21,7 @@ export function collectUsage(root, onCompleted) {
   }); return values;
 }
 
-// 显示位数与金额计算分开，估价使用日志里的完整用量。
-export function formatTokens(value) {
-  if (value >= 1_000_000) return (value / 1_000_000).toFixed(1) + 'M';
-  if (value > 1000) return (value / 1000).toFixed(1) + 'k';
-  return String(value);
-}
+export { formatTokens } from '../shared/token-format.mjs';
 
 // Priority 是 Fast 的旧名称。未指定实际档位时沿用标准价并标明估算依据。
 function billingTier(call) {

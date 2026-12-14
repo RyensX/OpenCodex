@@ -70,6 +70,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::status,
+            attachment::launcher::connect_enhancements,
+            app::enhancements::enhancement_reply,
+            app::enhancements::increment_counter,
             release::check_release,
             commands::action,
             commands::export_logs

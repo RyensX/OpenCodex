@@ -1,6 +1,4 @@
-# Tauri / Rust 实现结构
-
-## 目录与文件职责
+# 目录与文件职责
 
 以下按当前实现列出主要源码、页面、构建与测试目录。每个文件右侧说明其职责。
 
@@ -45,6 +43,8 @@ src-tauri/src/
 
 ### 浏览器桥接与增强功能
 
+四个标准入口负责装配、依赖注入和生命周期接入。业务模块按职责组织，详见[入口与模块职责](ENHANCEMENTS.md#入口与模块职责)。开关和国际化约定见[增强功能开发指南](ENHANCEMENTS.md)。普通增强功能使用 JavaScript 实现，由构建脚本自动发现。
+
 ```text
 src/
 ├── browser/
@@ -69,38 +69,65 @@ src/
 │       ├── renderer.mjs     renderer 与编解码器的注入构建入口
 │       └── rpc.mjs          主世界 RPC 桥的注入构建入口
 └── enhancements/
-    ├── runtime.mjs          功能装配、生命周期、消息分发与渲染调度
+    ├── runtime.mjs          公共入口、生命周期、消息分发与渲染调度
+    ├── client.mjs           客户端插件装配与心跳调度
+    ├── launcher.mjs         启动器共享服务装配与方法分发
+    ├── web.mjs              网页专属插件装配
+    ├── auto-reset/          客户端查卡与兑换接口
+    ├── release-tag/         公共版本提示与客户端、网页打开方式
     ├── local.mjs            本机消息接口发现、拦截与卸载恢复
     ├── shared/
+    │   ├── link-press.mjs   移动端长按与下载菜单共享的事件标记
+    │   ├── token-format.mjs  用量与上下文展示共用的计数格式
+    │   ├── viewport-events.mjs  视口事件订阅与释放
     │   └── messages.mjs     循环引用及 RPC 包装消息的对象遍历
     ├── smart-routing/
     │   ├── index.mjs        智能调度管线与视图装配
-    │   ├── pipeline.mjs     分类协调、提交去重与轮次关联
+    │   ├── client.mjs       桌面管理器与公共管线对接
+    │   ├── managers.mjs     管理器能力发现与提交代理恢复
+    │   ├── web.mjs          网页委托客户端选路
+    │   ├── launcher.mjs     调度设置入口
+    │   ├── settings.mjs     面板交互与提示词编辑
+    │   ├── settings-models.mjs  模型目录和强度选项
+    │   ├── pipeline.mjs     提交去重与协议处理顺序
+    │   ├── selection.mjs    模型目录、选路和回退策略
+    │   ├── turns.mjs        请求、客户端消息与轮次关联
     │   ├── logic.mjs        Auto 状态、任务分档与模型选路
     │   ├── classifier.mjs   模型分类请求、临时会话与超时处理
     │   ├── submissions.mjs  提交参数解析、改写与管理器代理
     │   ├── view.mjs         Auto 菜单协调与轮次调度标签
     │   └── model-menu.mjs   官方模型菜单的 Auto 选项适配
     ├── recent-projects/
-    │   ├── index.mjs        项目排序功能装配与启动状态补读
+    │   ├── index.mjs        项目排序装配与生命周期
+    │   ├── client.mjs       提供桌面侧栏能力与项目顺序订阅
+    │   ├── connection.mjs   目录订阅与启动快照补读
     │   ├── ordering.mjs     实时项目、聊天与排序偏好维护
     │   ├── snapshots.mjs    启动快照排序与传输结构适配
     │   ├── ranking.mjs      实时与快照评分函数、稳定排序
     │   └── paths.mjs        项目根路径匹配
     ├── local-file-download/
-    │   ├── index.mjs        网页文件右键菜单接入、增强开关与卸载
+    │   ├── web.mjs          网页下载入口装配
+    │   ├── integration.mjs  菜单接入与卸载
+    │   ├── capture.mjs      触发事件和文件绑定
     │   ├── paths.mjs        聊天文件引用定位、主机判断与路径解析
     │   └── menu.mjs         原菜单项、子菜单和下载项的网页展示
     ├── token-usage/
-    │   ├── index.mjs        Token 统计缓存与页面标签
+    │   ├── index.mjs        Token 统计装配
+    │   ├── client.mjs       桌面端查询和回执接入
+    │   ├── web.mjs          网页用量查询
+    │   ├── launcher.mjs     价格刷新设置入口
+    │   ├── controller.mjs   查询协调、缓存和重试
+    │   ├── badge.mjs        标签和浮层数据呈现
     │   └── logic.mjs        用量提取与缓存命中率计算
     ├── mobile-optimization/
-    │   ├── index.mjs        移动端优化开关与生命周期
+    │   ├── web.mjs          网页移动端优化开关与生命周期
+    │   ├── composer.mjs     提交按钮与编辑器识别
     │   ├── keyboard.mjs     移动端键盘交互适配
     │   ├── sidebar.mjs      选择会话后收起侧栏
     │   └── links.mjs        触屏长按链接打开右键菜单
     └── ios-viewport/
-        └── index.mjs        iOS 动态视口与安全区域适配
+        ├── web.mjs          网页视口监听与生命周期
+        └── viewport.mjs     iOS 动态视口与安全区域样式
 ```
 
 ### 启动器、页面与工程支持
@@ -126,6 +153,7 @@ gateway/pages/
 
 scripts/
 ├── build.mjs                浏览器、本机增强与桥接脚本构建
+├── enhancements.mjs         扫描插件入口、清单与词条，生成虚拟模块
 ├── check.mjs                JavaScript 语法检查
 ├── package.mjs              Tauri 发布构建与源码路径映射
 └── version.mjs              从 Cargo 清单读取应用版本
@@ -191,7 +219,7 @@ MessagePort 控制协议有顺序要求，创建引用的 push 必须早于引�
 ### 浏览器与启动器
 
 - `src/browser/main.mjs` 负责装配；`session.mjs` 管理 WebSocket、发送队列与等待请求；`ports.mjs` 管理端口身份和顺序；`ipc.mjs` 提供 Electron 事件接口；`messages.mjs` 负责窗口消息、增强和同步 IPC 适配。
-- `smart-routing/pipeline.mjs` 管理分类、提交去重和轮次关联；`view.mjs` 管理菜单和标签；功能入口继续供本机与网页复用。
+- `smart-routing/pipeline.mjs` 协调提交去重和协议处理；`selection.mjs` 管理模型目录与回退选路；`turns.mjs` 关联轮次；`view.mjs` 管理菜单和标签；功能入口继续供本机与网页复用。
 - `recent-projects/ranking.mjs` 集中两种数据来源的评分函数与稳定排序；实时状态与快照转换仍由各自适配模块维护。
 - `launcher/app.js` 装配页面；`state.js` 管理快照、操作版本和轮询；`api.js` 管理命令调用与确认；`settings.js` 管理草稿和保存队列；`instances.js`、`logs.js` 管理对应视图。
 

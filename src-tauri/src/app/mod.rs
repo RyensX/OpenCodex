@@ -1,5 +1,6 @@
 //! 应用状态的唯一所有者，子模块分别维护操作、生命周期与状态展示。
 mod actions;
+pub(crate) mod enhancements;
 mod instances;
 mod rules;
 mod settings;

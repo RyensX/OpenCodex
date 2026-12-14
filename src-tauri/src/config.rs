@@ -8,6 +8,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+// 构建时从插件清单提取开关，不在宿主维护第二份插件列表。
+static ENHANCEMENT_DEFAULTS: std::sync::LazyLock<std::collections::BTreeMap<String, bool>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../dist/enhancement-defaults.json")).unwrap()
+    });
+
 pub const DEFAULT_INSTANCE_ID: &str = "default";
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -156,7 +162,11 @@ impl Store {
                     port: web_port,
                     password_hash: password_hash(&password)?,
                     language: LanguagePreference::default(),
-                    settings: json!({"enhancements":{"smartRouting":false,"tokenUsage":true,"contextDetails":true,"quotaDisplay":true,"autoReset":false,"markdownDisplay":true,"recentProjects":true,"localFileDownload":true,"mobileOptimization":true,"iosViewport":true},"routing":routing,"classification":classification}),
+                    settings: json!({
+                        "enhancements": &*ENHANCEMENT_DEFAULTS,
+                        "routing": routing,
+                        "classification": classification
+                    }),
                 },
                 Some(password),
             )
@@ -205,17 +215,9 @@ impl Store {
         }
         // 旧配置缺少新开关时补齐，保留用户已保存的启用或关闭选择。
         if let Some(enhancements) = config.settings["enhancements"].as_object_mut() {
-            // 移动端功能共用一个新开关，缺省时直接启用。
-            enhancements
-                .entry("mobileOptimization")
-                .or_insert(json!(true));
-            enhancements.entry("contextDetails").or_insert(json!(true));
-            enhancements.entry("autoReset").or_insert(json!(false));
-            enhancements.entry("quotaDisplay").or_insert(json!(true));
-            enhancements.entry("markdownDisplay").or_insert(json!(true));
-            enhancements
-                .entry("localFileDownload")
-                .or_insert(json!(true));
+            for (id, enabled) in ENHANCEMENT_DEFAULTS.iter() {
+                enhancements.entry(id.as_str()).or_insert(json!(enabled));
+            }
         }
         // 只替换旧的空模型及其强度，保留自定义提示语和已指定的模型配置。
         let migrate_model = |settings: &mut Value, defaults: &Value, model: &str, effort: &str| {
@@ -247,6 +249,7 @@ impl Store {
         };
         store.validate()?;
         store.persist()?;
+        crate::attachment::load_counters(&store.root);
         Ok(store)
     }
     pub fn validate(&self) -> Result<()> {
@@ -258,18 +261,7 @@ impl Store {
             return Err(Error::message("config.errors.invalidInstances"));
         }
         argon2::PasswordHash::new(&c.password_hash).map_err(err)?;
-        for key in [
-            "smartRouting",
-            "tokenUsage",
-            "contextDetails",
-            "quotaDisplay",
-            "autoReset",
-            "markdownDisplay",
-            "recentProjects",
-            "localFileDownload",
-            "mobileOptimization",
-            "iosViewport",
-        ] {
+        for key in ENHANCEMENT_DEFAULTS.keys() {
             if !c.settings["enhancements"][key].is_boolean() {
                 return Err(Error::message("config.errors.invalidEnhancement"));
             }
@@ -486,6 +478,8 @@ impl Store {
         for instance in value["instances"].as_array_mut().unwrap() {
             instance.as_object_mut().unwrap().remove("accessPassword");
         }
+        // 启动器显示读取异常，计数更新失败时由实例日志记录具体原因。
+        value["counters"] = json!(crate::attachment::counters(&self.root));
         value["initialPassword"] = json!(self.initial_password);
         value["locale"] = json!(self.config.language.resolve().tag());
         value

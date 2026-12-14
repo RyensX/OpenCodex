@@ -1,6 +1,6 @@
 import './compatibility.mjs';
-import { t as usageText } from '../enhancements/token-usage/i18n.mjs';
 import { t } from './i18n.mjs';
+import { webFeatures } from '../enhancements/web.mjs';
 import { enhancements } from '../enhancements/runtime.mjs';
 import { recovery } from './recovery.mjs';
 import { windowActions } from './windows.mjs';
@@ -53,34 +53,10 @@ const effects = enhancements(
   (message) =>
     messages.request('invoke', 'codex_desktop:message-from-view', [message], false, true),
   (record) => transport.send({ op: 'route', value: record }),
-  undefined,
-  { downloadFile: (options) => windows.downloadFile(options) },
-  async (query) => {
-    // 用量查询与官方 IPC 独立，复用网关的同源会话认证。
-    const reply = await fetch('/oc/token-usage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(query),
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!reply.ok) throw Error(usageText('enhancements.tokenUsage.errors.readFailed'));
-    return reply.json();
-  },
-  (url, version) => {
-    // 在点击事件内直接打开新标签页，保留当前会话。
-    window.open(url, '_blank', 'noopener,noreferrer');
-    transport.send({ op: 'release-opened', version });
-  },
-  {
-    // 通过当前实例已附着的管理器选路，避免向 Electron 发送旧协议请求。
-    async selectRoute(query) {
-      const reply = await fetch('/oc/select-route', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(query), signal: AbortSignal.timeout(29000)
-      });
-      return reply.ok ? reply.json() : null;
-    }
-  }
+  context => webFeatures(context, {
+    downloadFile: options => windows.downloadFile(options),
+    transmit: frame => transport.send(frame)
+  })
 );
 const transport = createSession(id, next, {
   connected(rebuild) {

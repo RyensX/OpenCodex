@@ -1,4 +1,4 @@
-import { t } from './i18n.mjs';
+import { t } from '../i18n.mjs';
 
 const latest = 'https://github.com/RyensX/OpenCodex/releases/latest';
 
@@ -16,11 +16,9 @@ function rightActions() {
   }
 }
 
-export function releaseTag(initial, openRelease) {
-  let version = initial.pendingRelease;
-  let opened;
+// 视图负责寻找工具栏插槽、创建按钮及更新语言。
+export function releaseView(onOpen) {
   let tag;
-
   function createTag() {
     const button = document.createElement('button');
     button.type = 'button';
@@ -34,19 +32,15 @@ export function releaseTag(initial, openRelease) {
     button.onclick = (event) => {
       event.stopPropagation();
       // 先在当前窗口隐藏，等待宿主同步其他窗口时避免重绘闪烁。
-      opened = version;
       button.remove();
-      openRelease(latest, opened);
+      onOpen(latest);
     };
     return button;
   }
 
   return {
-    update(settings) {
-      version = settings.pendingRelease;
-    },
-    render() {
-      const group = version && version !== opened && rightActions();
+    render(version) {
+      const group = version && rightActions();
       if (!group) {
         tag?.remove();
         return;

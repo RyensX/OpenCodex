@@ -1,41 +1,15 @@
-import { projectOrdering } from './ordering.mjs';
-import { reorderProjects } from './snapshots.mjs';
+import { projectSession } from './connection.mjs';
 
-// 新版桌面和网页共享宿主的侧栏订阅，旧版继续通过 IPC 接收快照。
-export function recentProjects(initial, { send, sidebar }) {
-  let enabled = initial.enhancements.recentProjects,
-    disposed = false;
-  const projects = projectOrdering(
-    enabled,
-    sidebar?.publish ?? ((message) => window.postMessage(message, location.origin))
-  );
-  const disconnect = sidebar?.connect?.(projects);
-  if (!sidebar?.connect)
-    queueMicrotask(() => {
-      if (disposed) return;
-      const snapshot = sidebar?.read?.();
-      if (snapshot) projects.observe(snapshot);
-      Promise.resolve(
-        send({ type: 'persisted-atom-sync-request', responsePriority: 'background' })
-      ).catch(() => {});
-    });
+// 将功能开关和宿主消息接入当前挂载的项目会话。
+export default function recentProjects({ settings, send, sidebar }) {
+  const session = projectSession(settings.enhancements.recentProjects, sidebar, send);
   return {
-    update(value) {
-      enabled = value.enhancements.recentProjects;
-      projects.update(enabled);
+    update(next) {
+      session.update(next.enhancements.recentProjects);
     },
-    render: sidebar?.followCatalog,
-    outgoing(value) {
-      projects.observe(value);
-    },
-    observe(value) {
-      projects.observe(value);
-      if (enabled && !sidebar?.connect) reorderProjects(value);
-    },
-    dispose() {
-      disposed = true;
-      disconnect?.();
-      projects.dispose();
-    }
+    render: session.render,
+    outgoing: session.outgoing,
+    observe: session.observe,
+    dispose: session.dispose
   };
 }

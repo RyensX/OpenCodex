@@ -1,9 +1,8 @@
 import { detailTooltip, detailTooltipCss } from '../shared/detail-tooltip.mjs';
 import { ACTIONS, TURN, USER, replyActions, turnScope } from '../shared/reply-actions.mjs';
-import { currentThreadId, isUsageId } from '../shared/threads.mjs';
+import { currentThreadId } from '../shared/threads.mjs';
 import { t } from './i18n.mjs';
-
-export { isUsageId };
+import { USAGE_LOADING } from './badge.mjs';
 
 // 原生回复操作行内的时间为主锚点，旧客户端也可能使用原生 time 元素。
 const TIME = ':is(time,span[data-markdown-copy="exclude"].text-xs.text-tertiary[title]):not([data-oc-usage])';
@@ -11,7 +10,6 @@ const FINAL = '[data-conversation-role="assistant"][data-final-response]:not([da
 const TIMELINE = '[data-app-action-timeline-scroll],.thread-scroll-container,[data-thread-find-target="conversation"]';
 const NEWER_TURNS = 'data-virtualized-turns-below';
 const ALWAYS_VISIBLE = 'data-oc-usage-always-visible';
-export const USAGE_LOADING = 'enhancements.tokenUsage.badge.loading';
 
 function findTargets() {
   const targets = new Map();

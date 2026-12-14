@@ -1,30 +1,12 @@
 import { setLocale } from '../i18n.mjs';
 import { t } from './i18n.mjs';
-import { releaseTag } from './release-tag.mjs';
-import { smartRouting } from './smart-routing/index.mjs';
-import { tokenUsage } from './token-usage/index.mjs';
-import { contextDetails } from './context-details/index.mjs';
-import { quotaDisplay } from './quota-display/index.mjs';
-import { recentProjects } from './recent-projects/index.mjs';
-import { mobileOptimization } from './mobile-optimization/index.mjs';
-import { iosViewport } from './ios-viewport/index.mjs';
-import { localFileDownload } from './local-file-download/index.mjs';
-import { markdownDisplay } from './markdown-display/index.mjs';
+import entries from 'enhancements:index';
 
 // 公共运行时只负责注册、生命周期、消息分发和一次一帧的共享渲染。
 // 功能契约：update(settings)、dispose()；按需提供 start()、render()、observe(value)。
 // start 在 DOM 就绪后执行；observe 接收已过滤的通知；每个功能释放自己创建的资源。
 // outgoing 是请求观察钩子；调度专用的异步转换入口保持原有调用次序。
-export function enhancements(
-  initial,
-  send,
-  publishRoute = () => {},
-  sidebar,
-  browserActions,
-  readTokenUsage,
-  openRelease,
-  routingAdapter
-) {
+export function enhancements(initial, send, publishRoute, createPlatform) {
   // 桌面和网页只采用启动器下发的语言，设置广播到达后重绘可见增强。
   setLocale(initial.locale);
   let disposed = false,
@@ -35,21 +17,14 @@ export function enhancements(
       requestAnimationFrame(render);
     }
   };
-  const context = { send, publishRoute, schedule, sidebar, routingAdapter };
-  const routing = smartRouting(initial, context);
-  const features = [
-    routing,
-    releaseTag(initial, openRelease),
-    tokenUsage(initial, { readTokenUsage, schedule }),
-    contextDetails(initial, { readTokenUsage, schedule }),
-    quotaDisplay(initial, { schedule }),
-    markdownDisplay(initial, { schedule }),
-    recentProjects(initial, context),
-    iosViewport(initial),
-    mobileOptimization(initial)
-  ];
-  // 本机入口不提供浏览器动作，文件下载增强只注册到远程网页。
-  if (browserActions) features.push(localFileDownload(initial, browserActions));
+  const context = { settings: initial, send, publishRoute, schedule };
+  const platform = createPlatform(context);
+  const common = new Map(entries.map(({ id, create }) => [
+    id, create({ ...context, ...platform.provides, id })
+  ]));
+  const features = [...common.values(), ...(platform.features ?? [])];
+  // 提交管线优先消费内部消息，普通插件共享其余通知。
+  const pipeline = features.find(feature => typeof feature.prepareSubmission === 'function');
   function render() {
     scheduled = false;
     if (disposed) return;
@@ -66,43 +41,38 @@ export function enhancements(
   if (document.body) ready();
   else document.addEventListener('DOMContentLoaded', ready, { once: true });
   const observeOthers = (value) => {
-    for (const feature of features) if (feature !== routing) feature.observe?.(value);
+    for (const feature of features) if (feature !== pipeline) feature.observe?.(value);
   };
   return {
-    // 模型查询沿用调度模块的请求与响应通道。
-    listModels: routing.listModels,
-    selectRoute: routing.selectRoute,
+    feature: id => common.get(id),
     expose(name, value) {
       for (const feature of features) value = feature.expose?.(name, value) ?? value;
       return value;
     },
     update(value) {
       setLocale(value.locale);
-      for (const feature of features) feature.update(value);
+      for (const feature of features) feature.update?.(value);
       schedule();
     },
     acceptRoute(record) {
-      routing.acceptRoute(record);
-    },
-    prepareSubmission(...args) {
-      return routing.prepareSubmission(...args);
+      pipeline?.acceptRoute(record);
     },
     rpcOutgoing(value) {
-      return routing.rpcOutgoing(value);
+      return pipeline ? pipeline.rpcOutgoing(value) : value;
     },
     async outgoing(value) {
       if (disposed) throw Error(t('enhancements.errors.connectionClosed'));
-      for (const feature of features) if (feature !== routing) feature.outgoing?.(value);
-      return routing.outgoing(value);
+      for (const feature of features) if (feature !== pipeline) feature.outgoing?.(value);
+      return pipeline ? pipeline.outgoing(value) : { message: value };
     },
     incoming(value) {
       // 内部分类响应先由调度消费，避免进入其他功能或本机页面。
-      const result = routing.incoming(value);
+      const result = pipeline ? pipeline.incoming(value) : value;
       if (result !== null) observeOthers(result);
       return result;
     },
     observe(value) {
-      routing.observe(value);
+      pipeline?.observe(value);
       observeOthers(value);
       schedule();
       return value;
@@ -115,7 +85,7 @@ export function enhancements(
       disposed = true;
       document.removeEventListener('DOMContentLoaded', ready);
       observer.disconnect();
-      for (const feature of features) feature.dispose();
+      for (const feature of features) feature.dispose?.();
     }
   };
 }

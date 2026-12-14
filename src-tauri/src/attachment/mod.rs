@@ -1,5 +1,9 @@
 //! 附着生命周期与资源访问；能力发现由 discovery 子模块承担。
+mod activity;
+mod counters;
+pub use counters::{counters, increment, load_counters};
 mod discovery;
+pub(crate) mod launcher;
 use crate::assets::{policy, Asset, Generation};
 use crate::{
     cdp::Cdp,
@@ -145,7 +149,7 @@ impl Attachment {
             Ok(Asset::new(r["status"].as_u64().ok_or(Error::message("gateway.resources.errors.statusMissing"))? as u16,r["type"].as_str().unwrap_or("application/octet-stream").to_owned(),data.into(),mode))
         }).await
     }
-    pub async fn run(self, i: Instance, mut stop: watch::Receiver<bool>) {
+    pub async fn run(self, i: Instance, root: std::path::PathBuf, mut stop: watch::Receiver<bool>) {
         let mut attempt = 0;
         let mut last_error = None;
         while !*stop.borrow() {
@@ -178,7 +182,7 @@ impl Attachment {
                             _ = stop.changed() => break,
                             _ = heartbeat.tick() => {
                                 if live.cdp.eval("__ocRenderer.renew()".into(), live.isolated).await.is_err() { break; }
-                                if live.cdp.eval("globalThis.__ocEnhancements.renew()".into(), live.main).await.is_err() { break; }
+                                if live.cdp.eval("globalThis.__ocEnhancements.heartbeat()".into(), live.main).await.is_err() { break; }
                             }
                             event = events.recv() => {
                                 let Ok(event) = event else { break };
@@ -186,6 +190,14 @@ impl Attachment {
                                     "closed" | "Runtime.executionContextsCleared" => break,
                                     "Runtime.bindingCalled" => {
                                         let name = event["params"]["name"].as_str().unwrap_or("");
+                                        if name == "__ocLauncher" && event["params"]["executionContextId"] == live.main {
+                                            launcher::forward(&live, &i.id, &event["params"]["payload"]);
+                                            continue;
+                                        }
+                                        if name == "__ocActivity" && event["params"]["executionContextId"] == live.main {
+                                            self.activity(&i, &root, &event["params"]["payload"]).await;
+                                            continue;
+                                        }
                                         if name == "__ocReleaseOpened" && event["params"]["executionContextId"] == live.main {
                                             if let Some(version) = event["params"]["payload"].as_str() {
                                                 // 将桌面点击交给当前实例，与网页端共用处理逻辑。
@@ -291,6 +303,7 @@ impl Attachment {
         });
     }
     async fn clean(live: &Live) {
+        launcher::disconnect(live);
         let marker = json!(live.marker);
         for (context, name) in [
             (live.main, "__ocEnhancements"),

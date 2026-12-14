@@ -14,6 +14,7 @@ use std::sync::Arc;
 // 注入入口由构建器打包，源码可以正常使用模块依赖。
 const RENDERER: &str = include_str!("../../../dist/renderer.js");
 const ENHANCEMENTS: &str = include_str!("../../../dist/local-enhancements.js");
+const LAUNCHER: &str = include_str!("../../../dist/launcher-enhancements.js");
 const RPC: &str = include_str!("../../../dist/rpc.js");
 impl Attachment {
     pub(super) async fn connect(&self, i: &Instance) -> Result<Live> {
@@ -153,14 +154,22 @@ impl Attachment {
             let result: Result<()> = async {
                 cdp.call("Runtime.addBinding", json!({"name":"__ocNative","executionContextId":isolated})).await?;
                 cdp.call("Runtime.addBinding", json!({"name":"__ocUi","executionContextId":main})).await?;
+                // 命令行模式没有启动器窗口，由当前实例加载共享服务入口。
+                let (services, factory) = if std::env::args().any(|arg| arg == "--headless") {
+                    (LAUNCHER, "OpenCodexLauncher.createLauncher")
+                } else {
+                    ("", "undefined")
+                };
                 let prototype = cdp.call("Runtime.evaluate", json!({"expression":"Object.prototype","contextId":main,"objectGroup":group})).await?;
                 let objects = cdp.call("Runtime.queryObjects", json!({"prototypeObjectId":prototype["result"]["objectId"],"objectGroup":group})).await?;
                 cdp.call("Runtime.addBinding", json!({"name":"__ocEnhancement","executionContextId":main})).await?;
+                cdp.call("Runtime.addBinding", json!({"name":"__ocActivity","executionContextId":main})).await?;
+                cdp.call("Runtime.addBinding", json!({"name":"__ocLauncher","executionContextId":main})).await?;
                 cdp.call("Runtime.addBinding", json!({"name":"__ocReleaseOpened","executionContextId":main})).await?;
                 cdp.call("Runtime.addBinding", json!({"name":"__ocTokenUsage","executionContextId":main})).await?;
                 value(cdp.call("Runtime.callFunctionOn", json!({
                     "objectId": objects["objects"]["objectId"],
-                    "functionDeclaration": format!("function(){{{ENHANCEMENTS};OpenCodexEnhancements.mountLocal(this,{settings},{},record=>globalThis.__ocEnhancement(JSON.stringify(record)));return true}}", json!(marker)),
+                    "functionDeclaration": format!("function(){{{services};{ENHANCEMENTS};OpenCodexEnhancements.mountLocal(this,{settings},{},record=>globalThis.__ocEnhancement(JSON.stringify(record)),{factory});return true}}", json!(marker)),
                     "returnByValue": true
                 })).await?)?;
                 value(cdp.call("Runtime.callFunctionOn", json!({

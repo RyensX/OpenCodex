@@ -1,5 +1,4 @@
-import { isLinkLongPress } from '../mobile-optimization/links.mjs';
-import { fileReference } from './paths.mjs';
+import { captureSource } from './capture.mjs';
 import { fileMenu } from './menu.mjs';
 
 const DOWNLOAD = 'opencodex-download-local-file';
@@ -57,31 +56,10 @@ export function localFileDownload(initial, { downloadFile }, menu = fileMenu()) 
     };
   }
 
-  const capture = (event) => {
-    pending = null;
-    const touch = isLinkLongPress(event);
-    if (disposed || (!enabled && !touch)) return;
-    const reference = enabled && fileReference(event.target);
-    if (!reference && !touch) return;
+  const disconnect = captureSource(() => enabled, reset, source => {
     connectNativeMenu();
-    const element = reference?.element ?? event.target;
-    const box = element.getBoundingClientRect();
-    pending = {
-      element,
-      touch,
-      file: reference?.file,
-      x: event.type === 'contextmenu' ? event.clientX : box.left,
-      y: event.type === 'contextmenu' ? event.clientY : box.bottom
-    };
-  };
-  const keyboard = (event) => {
-    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) capture(event);
-    else if (event.key === 'Escape') reset();
-  };
-  document.addEventListener('pointerdown', reset, true);
-  document.addEventListener('contextmenu', capture, true);
-  document.addEventListener('keydown', keyboard, true);
-  window.addEventListener('blur', reset);
+    pending = source;
+  });
   return {
     update(value) {
       const next = value.enhancements.localFileDownload !== false;
@@ -110,10 +88,7 @@ export function localFileDownload(initial, { downloadFile }, menu = fileMenu()) 
       disposed = true;
       reset();
       menu.close();
-      document.removeEventListener('pointerdown', reset, true);
-      document.removeEventListener('contextmenu', capture, true);
-      document.removeEventListener('keydown', keyboard, true);
-      window.removeEventListener('blur', reset);
+      disconnect();
       if (nativeMenu && window.showNativeContextMenu === nativeMenu.wrapped)
         window.showNativeContextMenu = nativeMenu.original;
       for (const bridge of bridges)

@@ -1,5 +1,5 @@
 import { currentThreadId, isUsageId } from '../shared/threads.mjs';
-import { formatTokens } from '../token-usage/logic.mjs';
+import { formatTokens } from '../shared/token-format.mjs';
 import { locale } from '../../i18n.mjs';
 import { t } from './i18n.mjs';
 

@@ -117,7 +117,11 @@ impl Gateway {
         let attach = g.attachment.clone();
         let mut tasks = vec![server];
         if !fixture {
-            tasks.push(tokio::spawn(attach.run(instance, rx.clone())))
+            tasks.push(tokio::spawn(attach.run(
+                instance,
+                g.root.clone(),
+                rx.clone(),
+            )))
         } else {
             g.attachment
                 .set_status(json!({"phase":"attached"}), "attachment.status.fixture")

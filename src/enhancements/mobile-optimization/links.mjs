@@ -1,10 +1,7 @@
-const links = 'a[href], [role="link"], [data-file-reference]';
-const longPressEvents = new WeakSet();
+import { isLinkLongPress, markLinkLongPress } from '../shared/link-press.mjs';
+export { isLinkLongPress };
 
-// 网页菜单只接管本次手势生成的事件，鼠标右键仍走原有流程。
-export function isLinkLongPress(event) {
-  return longPressEvents.has(event);
-}
+const links = 'a[href], [role="link"], [data-file-reference]';
 
 export function mobileLinks(enabled) {
   const style = document.createElement('style');
@@ -41,7 +38,7 @@ export function mobileLinks(enabled) {
       const menu = new MouseEvent('contextmenu', {
         bubbles: true, cancelable: true, composed: true, button: 2, clientX, clientY
       });
-      longPressEvents.add(menu);
+      markLinkLongPress(menu);
       (link.contains(target) ? target : link).dispatchEvent(menu);
     };
     press = { pointerId, clientX, clientY, link, open, timer: setTimeout(open, 500) };

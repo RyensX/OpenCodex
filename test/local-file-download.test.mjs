@@ -90,7 +90,7 @@ test('右键菜单保留原选项结果，下载绑定当前文件，关闭开�
     }
   };
   const { module, context } = await loadModule(
-    '../../src/enhancements/local-file-download/index.mjs',
+    '../../src/enhancements/local-file-download/web.mjs',
     {
       document: target,
       window: target,
