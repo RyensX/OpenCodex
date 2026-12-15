@@ -11,7 +11,7 @@ OpenCodex 是一个 Codex(ChatGPT)增强插件，它可以让你直接**通过we
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-green" alt="License"></a>
   <a href="https://github.com/RyensX/OpenCodex/releases"><img src="https://img.shields.io/github/downloads/RyensX/OpenCodex/total?label=Downloads&amp;color=10a37f" alt="Downloads"></a>
   <a href="#环境要求"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-475569" alt="Platform"></a>
-  <img src="https://img.shields.io/badge/%E8%AE%A8%E8%AE%BA%E7%BE%A4%E7%BB%84-12B7F5?logo=qq&amp;logoColor=white" alt="讨论群组">
+  <a href="https://qun.qq.com/universal-share/share?ac=1&amp;authKey=QtAZrniyNmB93U%2F%2FoFVgGy8San0LFB5qSoGeTY7ACyPcjIMh2b5xMHxdBYIxCby3&amp;busi_data=eyJncm91cENvZGUiOiIxMTMwMTg1ODk0IiwidG9rZW4iOiJOVE1nYzlhYU5iZ0s3ZE5jMnYzaUNqQ1pwNUZCSFhteVhRL3ZrY0dDZ1JibGRZTGZTS1E0aDhnSkw0b09hSTkyIiwidWluIjoiMjMxODM5NTU3MCJ9&amp;data=ONwUdE3Bjk9sz1uT72L1ZbtmwOFpp07lad5PlE7-CiENWj-i_3WUnDKDmCy372RQAf8w5Pg3a5kY_59VyluoBw&amp;svctype=4&amp;tempid=h5_group_info"><img src="https://img.shields.io/badge/%E8%AE%A8%E8%AE%BA%E7%BE%A4%E7%BB%84-12B7F5?logo=qq&amp;logoColor=white" alt="讨论群组"></a>
 </p>
 
 ![OpenCodex 功能概览](images/features-zh.png)
