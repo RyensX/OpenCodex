@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "opencodex"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "argon2",
  "axum",
