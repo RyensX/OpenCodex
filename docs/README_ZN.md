@@ -5,6 +5,7 @@
 OpenCodex 是一个 Codex(ChatGPT)增强插件，它可以让你直接**通过web访问**Codex，
 同时还提供许多**增强插件**，让你可以愉快地随时随地AI Coding。
 
+![OpenCodex 功能概览](images/features-zh.png)
 <p align="center">
   <a href="https://github.com/RyensX/OpenCodex/releases/latest"><img src="https://img.shields.io/github/v/release/RyensX/OpenCodex?label=Release&amp;color=2563eb" alt="Release"></a>
   <a href="https://github.com/RyensX/OpenCodex/actions/workflows/build-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/RyensX/OpenCodex/build-release.yml?branch=main&amp;label=Build" alt="Build"></a>
@@ -13,8 +14,6 @@ OpenCodex 是一个 Codex(ChatGPT)增强插件，它可以让你直接**通过we
   <a href="#环境要求"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-475569" alt="Platform"></a>
   <a href="https://qun.qq.com/universal-share/share?ac=1&amp;authKey=QtAZrniyNmB93U%2F%2FoFVgGy8San0LFB5qSoGeTY7ACyPcjIMh2b5xMHxdBYIxCby3&amp;busi_data=eyJncm91cENvZGUiOiIxMTMwMTg1ODk0IiwidG9rZW4iOiJOVE1nYzlhYU5iZ0s3ZE5jMnYzaUNqQ1pwNUZCSFhteVhRL3ZrY0dDZ1JibGRZTGZTS1E0aDhnSkw0b09hSTkyIiwidWluIjoiMjMxODM5NTU3MCJ9&amp;data=ONwUdE3Bjk9sz1uT72L1ZbtmwOFpp07lad5PlE7-CiENWj-i_3WUnDKDmCy372RQAf8w5Pg3a5kY_59VyluoBw&amp;svctype=4&amp;tempid=h5_group_info"><img src="https://img.shields.io/badge/%E8%AE%A8%E8%AE%BA%E7%BE%A4%E7%BB%84-12B7F5?logo=qq&amp;logoColor=white" alt="讨论群组"></a>
 </p>
-
-![OpenCodex 功能概览](images/features-zh.png)
 
 ---
 天塌了😭刚准备开源，谁知道一觉醒来 ChatGPT App 就对 Codex 做了支持。
