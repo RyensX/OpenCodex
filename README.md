@@ -2,7 +2,8 @@
 
 [中文](docs/README_ZN.md) | **English**
 
-OpenCodex is an enhancement plugin for Codex (ChatGPT) that allows you to access and operate Codex on a target machine directly through a web browser—whether from your phone, tablet, or another computer. It also offers a variety of additional plugins, enabling a seamless and enjoyable AI-powered coding experience, anytime and anywhere.
+OpenCodex is a plugin for Codex (ChatGPT) that lets you **access Codex directly from a web browser**.
+It also includes **built-in enhancements** for coding with AI wherever you are.
 
 ---
 
@@ -24,7 +25,25 @@ There are still a few reasons to use OpenCodex:
 - Reuse an existing desktop window and open the same chat on the desktop and in the browser.
 - Connect locally, over a LAN, or remotely through Tailscale, ZeroTier, or a VPN.
 - Use the desktop launcher to configure the listen address, ports, and web access passwords. Each instance manages its own account, configuration, and connections.
-- Use OpenCodex on mobile with a layout optimized for smaller screens.
+
+## Built-in enhancements
+
+Explore the built-in enhancements to see which ones fit your workflow.
+
+| Feature | When it applies | What it does |
+| --- | --- | --- |
+| Smart routing | When you select **Auto** in the model list and send a message | Chooses a model and reasoning effort for the task. You can configure task tiers, the classification method, and whether to show the actual routing decision. |
+| Token usage | When the assistant replies | Shows input and output token counts, the cache hit rate, and estimated API cost below each reply. |
+| Context details | When you hover over or click the context indicator beside the input box | Shows context usage, a breakdown by category, and cache statistics. |
+| Quota indicator | When the sidebar shows the quota ring | Displays the lowest remaining quota percentage in the center of the ring. |
+| Auto reset | Every 30 minutes across running instances | Automatically uses reset credits that are about to expire. |
+| Markdown display | When viewing assistant replies | Renders bold markup in Chinese text and makes bold text easier to see. |
+| Sort projects by recent activity | When viewing the sidebar project list | Orders projects by their most recent chat activity, with the most recently used project first. |
+| Download linked local files | When you right-click a local file link in a chat in the browser | Lets you download the file from the computer running Codex to your current device. |
+| Interface improvements | When using the Codex interface | Adds a button beside Activity view to locate the current chat. Whenever Codex suggests a message, the Tab hint stays visible. Click or tap the hint to accept the suggestion. |
+| Mobile optimization | When using a mobile device | Reduces overlap from the on-screen keyboard, closes the sidebar after you select a chat, and opens the context menu when you long-press a link. |
+| iOS viewport | When using a browser on iOS | Adapts to changes in the visible browser height and respects the bottom safe area. |
+| Interactive UI (experimental) | On request or when triggered automatically | Uses the official Interactive UI to generate interactive content in Codex chats. Refresh the web page after toggling the main switch. The trigger mode applies only to new chats. |
 
 ## Requirements
 
@@ -70,26 +89,6 @@ Set a separate access password for each instance and use a network whose access 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OPENCODEX_HOME` | `~/.opencodex` | Data directory shared by the launcher and command-line service. Instance settings are stored in `instances.json`. Each custom instance keeps its user profile in `instances/<id>/profile` and its Codex configuration in `instances/<id>/home`. |
-
-## Built-in enhancements
-
-You can enable the built-in enhancements you want to use in Codex.
-
-You can enable these features individually in the launcher.
-
-| Feature | When it applies | What it does |
-| --- | --- | --- |
-| Smart routing | When you select **Auto** in the model list and send a message | Chooses a model and reasoning effort for the task. You can configure task tiers, the classification method, and whether to show the actual routing decision. |
-| Token usage | When Codex reports usage | Shows input and output token counts, the cache hit rate, and estimated API cost below each reply. |
-| Context details | When you hover over or click the context indicator beside the input box | Shows context usage, a breakdown by category, and cache statistics. |
-| Quota indicator | When the sidebar shows the quota ring | Displays the lowest remaining quota percentage in the center of the ring. |
-| Auto reset | Every 30 minutes across running instances | Uses one available credit per check, earliest expiry first. The cutoff is 5 minutes after the next scheduled check. Retries and extra checks use the same cutoff. |
-| Markdown display | When viewing assistant replies | Renders bold markup in Chinese text and makes bold text easier to see. |
-| Sort projects by recent activity | When viewing the sidebar project list | Orders projects by their most recent chat activity, with the most recently used project first. |
-| Download linked local files | When you right-click a local file link in a chat in the browser | Lets you download the file from the computer running Codex to your current device. |
-| Interface improvements | When viewing the sidebar or a next-message suggestion | Adds a button beside Activity view to locate the current chat. Whenever Codex suggests a message, the Tab hint stays visible. Click or tap the hint to accept the suggestion. |
-| Mobile optimization | When using a mobile device | Reduces overlap from the on-screen keyboard, closes the sidebar after you select a chat, and opens the context menu when you long-press a link. |
-| iOS viewport support | When using a browser on iOS | Adapts to changes in the visible browser height and respects the bottom safe area. |
 
 ## Development and builds
 
