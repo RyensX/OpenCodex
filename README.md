@@ -5,6 +5,14 @@
 OpenCodex is a plugin for Codex (ChatGPT) that lets you **access Codex directly from a web browser**.
 It also includes **built-in enhancements** for coding with AI wherever you are.
 
+<p align="center">
+  <a href="https://github.com/RyensX/OpenCodex/releases/latest"><img src="https://img.shields.io/github/v/release/RyensX/OpenCodex?label=Release&amp;color=2563eb" alt="Release"></a>
+  <a href="https://github.com/RyensX/OpenCodex/actions/workflows/build-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/RyensX/OpenCodex/build-release.yml?branch=main&amp;label=Build" alt="Build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-green" alt="License"></a>
+  <a href="https://github.com/RyensX/OpenCodex/releases"><img src="https://img.shields.io/github/downloads/RyensX/OpenCodex/total?label=Downloads&amp;color=10a37f" alt="Downloads"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-475569" alt="Platform"></a>
+</p>
+
 ![OpenCodex features](docs/images/features-en.png)
 
 ---
