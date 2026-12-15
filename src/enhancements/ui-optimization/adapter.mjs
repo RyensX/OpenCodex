@@ -12,8 +12,13 @@ export function activitySlot(anchor) {
   return wrapper?.querySelectorAll('button').length === 1 ? wrapper : anchor;
 }
 
-// 仅沿图标路径复制样式，避免继承活动视图的事件与选中状态。
-export function buttonShell(anchor, slot) {
+// 活动视图只负责定位，优先沿用同一工具栏中搜索按钮的配色和悬停样式。
+export function buttonShell(activityAnchor, activityContainer) {
+  const search = activityContainer.parentElement.querySelector(
+    'button[data-sidebar-destination="search"], button[aria-label^="搜索"], button[aria-label^="Search" i]'
+  );
+  const anchor = search ?? activityAnchor;
+  const slot = search ? activitySlot(search) : activityContainer;
   const icon = anchor.querySelector('svg');
   let shell = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   const glyph = shell;
