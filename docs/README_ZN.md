@@ -5,6 +5,8 @@
 OpenCodex 是一个 Codex(ChatGPT)增强插件，它可以让你直接**通过web访问**Codex，
 同时还提供许多**增强插件**，让你可以愉快地随时随地AI Coding。
 
+![OpenCodex 功能概览](images/features-zh.png)
+
 ---
 天塌了😭刚准备开源，谁知道一觉醒来 ChatGPT App 就对 Codex 做了支持。
 
