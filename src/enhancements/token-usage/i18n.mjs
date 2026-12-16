@@ -37,6 +37,7 @@ export const messages = {
   'enhancements.tokenUsage.tooltip.adjustedSpeed': ["{speed}（已扣除工具等待时间）", "{speed} (excludes tool wait time)"],
   'enhancements.tokenUsage.errors.readFailed': ["无法读取 Token 用量", "Could not read token usage"],
   'enhancements.tokenUsage.tooltip.model': ["模型", "Model"],
+  'enhancements.tokenUsage.tooltip.reasoningEffort': ["推理强度", "Reasoning effort"],
 };
 
 export const { t } = createI18n(messages);

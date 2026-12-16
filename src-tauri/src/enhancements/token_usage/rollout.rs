@@ -41,6 +41,8 @@ impl Tokens {
 pub(super) struct RequestUsage {
     provider: Option<String>,
     model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
     service_tier: Option<String>,
     #[serde(flatten)]
     tokens: Tokens,
@@ -178,6 +180,7 @@ pub(super) struct History {
     turns: HashMap<Uuid, Turn>,
     durations_ms_without_tools: HashMap<Uuid, u64>,
     completed_turns: HashSet<Uuid>,
+    efforts: HashMap<Uuid, String>,
     base: Option<HistoryBase>,
     active: Option<Uuid>,
     recent: Option<Uuid>,
@@ -227,6 +230,10 @@ impl History {
                 self.base = serde_json::from_value(payload["history_base"].clone()).ok();
             }
             Some("turn_context") => {
+                // 推理强度属于轮次上下文，不能沿用上一轮的设置。
+                if let (Some(id), Some(effort)) = (turn_id(payload), payload["effort"].as_str()) {
+                    self.efforts.insert(id, effort.to_owned());
+                }
                 if let Some(tier) = service_tier(payload) {
                     self.service_tier = Some(tier.to_owned());
                 }
@@ -268,6 +275,11 @@ impl History {
                                     .as_str()
                                     .map(str::to_owned)
                                     .or_else(|| self.model.clone()),
+                                // 优先使用本次调用的记录，缺失时读取同一轮的上下文。
+                                effort: payload["effort"]
+                                    .as_str()
+                                    .map(str::to_owned)
+                                    .or_else(|| self.efforts.get(&id).cloned()),
                                 tokens,
                             });
                     }
@@ -328,6 +340,7 @@ impl History {
                                     .map(str::to_owned)
                                     .or_else(|| self.service_tier.clone()),
                                 model: self.model.clone(),
+                                effort: self.efforts.get(&id).cloned(),
                                 tokens,
                             });
                         }

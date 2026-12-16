@@ -34,16 +34,19 @@ function billingTier(call) {
 export function totals(calls) {
   const value = { input: 0, output: 0, cached: 0, cacheWrite: 0 };
   const models = new Set(), tiers = new Set();
+  // 按调用顺序保留本轮推理强度的原始值。
+  const efforts = new Set();
   for (const call of calls) {
     value.input += call.input_tokens;
     value.output += call.output_tokens;
     value.cached += call.cached_input_tokens;
     value.cacheWrite += call.cache_write_input_tokens;
     if (call.model) models.add(call.model);
+    if (call.effort) efforts.add(call.effort);
     tiers.add(billingTier(call));
   }
   // 每条用量记录对应一次模型调用，同一个模型可以贡献多个 Step。
-  return { ...value, models: [...models], tiers: [...tiers], modelSteps: calls.length };
+  return { ...value, models: [...models], tiers: [...tiers], efforts: [...efforts], modelSteps: calls.length };
 }
 
 export function formatCacheHitRate({ input, cached }) {
@@ -101,11 +104,12 @@ export function formatTokenSpeed(output, durationMsWithoutTools) {
 
 export function usageDetailRows(value, cost, speed) {
   const detailCount = detailCounts[locale()];
-  const { input, output, cached, cacheWrite, models, modelSteps } = value;
+  const { input, output, cached, cacheWrite, models, efforts, modelSteps } = value;
   const [primaryModel, ...otherModels] = models?.length ? models : [t('enhancements.tokenUsage.tooltip.unavailable')];
   const rows = [
     [t('enhancements.tokenUsage.tooltip.model'), primaryModel],
     ...otherModels.map(model => ['', model]),
+    [t('enhancements.tokenUsage.tooltip.reasoningEffort'), efforts?.length ? efforts.join(' / ') : '—'],
     [t('enhancements.tokenUsage.tooltip.modelCalls'), modelSteps == null ? t('enhancements.tokenUsage.tooltip.unavailable') : detailCount.format(modelSteps)],
     [t('enhancements.tokenUsage.tooltip.input'), detailCount.format(input)],
     [t('enhancements.tokenUsage.tooltip.output'), detailCount.format(output)],
