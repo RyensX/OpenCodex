@@ -186,7 +186,27 @@ export function createInstances({ act, render, notice }) {
       scope.append(choice);
     }
     address.append(scope);
-    address.append(icon('link', 14), element('code', '', runtime.url));
+    const url = element('code', '', runtime.url);
+    address.append(icon('link', 14));
+    if (instance.lan && runtime.lanAddresses?.length) {
+      // 保留完整网址，原生下拉菜单中展示 IP 和网卡名。
+      const picker = element('label', 'address-picker');
+      const select = element('select');
+      select.setAttribute('aria-label', t('launcher.instances.selectAddress', { name }));
+      const current = new URL(runtime.url).hostname;
+      for (const item of runtime.lanAddresses) {
+        const option = element('option', '', `${item.ip}  (${item.name})`);
+        option.value = item.ip;
+        option.selected = item.ip === current;
+        select.append(option);
+      }
+      select.disabled = busy || !!action;
+      select.onchange = () => act('edit', { id: instance.id, lanAddress: select.value });
+      picker.append(url, select);
+      address.append(picker);
+    } else {
+      address.append(url);
+    }
     const copyUrl = button(
       '',
       async () => {
@@ -423,7 +443,7 @@ export function createInstances({ act, render, notice }) {
   function updateCard(instance, r) {
     const { id } = instance;
     const key = JSON.stringify([locale(), instance, r.running, r.connection.phase, r.clients,
-      r.url, r.installedVersion, r.localState, r.localStateError, busy, pending.get(id)]);
+      r.url, r.lanAddresses, r.installedVersion, r.localState, r.localStateError, busy, pending.get(id)]);
     let entry = cardCache.get(id);
     if (entry?.key !== key) {
       const node = instanceCard(instance, r);

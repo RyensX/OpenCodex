@@ -233,6 +233,11 @@ select { appearance:none; -webkit-appearance:none; background-color:var(--surfac
 .instance-address .segments { flex-shrink:0; height:var(--address-line-height); box-sizing:border-box; gap:1px; padding:1px; border-radius:4px; }
 .instance-address .segments button { height:100%; padding:0 5px; border-radius:3px; font-size:11px; line-height:1; }
 .instance-address code { line-height:var(--address-line-height); font-size:11px; color:var(--secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.address-picker { position:relative; display:flex; align-items:center; min-width:0; gap:6px; }
+.address-picker::after { content:""; flex:none; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:translateY(-2px) rotate(45deg); margin-right:2px; }
+.address-picker:hover code { color:var(--accent); }
+.address-picker:focus-within { outline:2px solid var(--focus); outline-offset:2px; border-radius:3px; }
+.address-picker select { position:absolute; inset:0; height:100%; margin:0; opacity:0; cursor:pointer; }
 .instance-address .icon-button { width:24px; height:24px; }
 /* 抵消二维码图标左侧的留白，让两段视觉间距一致。 */
 .instance-address .icon-button + .icon-button { margin-left:-6px; }

@@ -410,6 +410,7 @@ mod tests {
             web_port: 19448,
             access_password: None,
             lan: false,
+            lan_address: None,
             executable: String::new(),
             profile: String::new(),
             home: String::new(),

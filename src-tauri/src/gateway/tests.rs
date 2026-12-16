@@ -346,6 +346,7 @@ mod integration {
             web_port: config.instances[0].web_port,
             access_password: None,
             lan: false,
+            lan_address: None,
             executable: String::new(),
             profile: "/tmp/fixture-profile".into(),
             home: "/tmp/fixture-home".into(),

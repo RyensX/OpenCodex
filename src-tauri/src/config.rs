@@ -31,6 +31,8 @@ pub struct Instance {
     pub access_password: Option<String>,
     #[serde(default)]
     pub lan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan_address: Option<String>,
     pub executable: String,
     pub profile: String,
     pub home: String,
@@ -155,6 +157,7 @@ impl Store {
                         web_port,
                         access_password: None,
                         lan: false,
+                        lan_address: None,
                         executable: String::new(),
                         profile: String::new(),
                         home: String::new(),
@@ -379,6 +382,7 @@ impl Store {
             web_port,
             access_password,
             lan: false,
+            lan_address: None,
             executable,
             profile: base.join("profile").to_string_lossy().into(),
             home: base.join("home").to_string_lossy().into(),
@@ -405,6 +409,10 @@ impl Store {
         }
         if let Some(lan) = p["lan"].as_bool() {
             i.lan = lan;
+        }
+        // 仅改变展示地址，沿用当前网关和已有连接。
+        if let Some(address) = p["lanAddress"].as_str() {
+            i.lan_address = Some(address.into());
         }
         i.name = p["name"].as_str().unwrap_or(&i.name).into();
         if let Some(description) = p["description"].as_str() {

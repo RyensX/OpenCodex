@@ -1,6 +1,6 @@
 //! 管理器状态快照；诊断收集时机与现有轮询行为一致。
 use super::{AppState, Locale, RuntimeEntry};
-use crate::network::access_url;
+use crate::network::{access_url, lan_addresses};
 use crate::{config, process};
 use serde_json::{json, Value};
 use std::{
@@ -88,6 +88,12 @@ impl AppState {
         let instances = config["instances"].as_array().unwrap();
         // 每次刷新只读取一次进程列表，本机按钮跟随本地进程变化。
         let processes = process::list();
+        // 同一轮快照中的局域网实例共用网卡列表。
+        let addresses = instances
+            .iter()
+            .any(|i| i["lan"] == true)
+            .then(lan_addresses)
+            .unwrap_or_default();
         let running = self.running.lock().await;
         let mut runtimes = serde_json::Map::new();
         let revision = REVISION.fetch_add(1, Ordering::Relaxed);
@@ -95,8 +101,14 @@ impl AppState {
         let mut connected = 0;
         for instance in instances {
             let id = instance["id"].as_str().unwrap();
+            let options = if instance["lan"] == true {
+                addresses.as_slice()
+            } else {
+                &[]
+            };
             let url = access_url(
-                instance["lan"] == true,
+                options,
+                instance["lanAddress"].as_str(),
                 instance["webPort"].as_u64().unwrap() as u16,
             );
             let entry = running.get(id);
@@ -105,6 +117,7 @@ impl AppState {
             }
             let mut value = RuntimeEntry::runtime(entry, locale).await;
             value["url"] = json!(url);
+            value["lanAddresses"] = json!(options);
             clients += value["clients"].as_u64().unwrap();
             if value["connection"]["phase"] == "attached" {
                 connected += 1;

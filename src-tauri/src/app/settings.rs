@@ -34,13 +34,14 @@ impl AppState {
     pub(super) async fn edit(&self, p: &Value) -> Result<()> {
         let id = instance_id(p)?;
         let was_running = self.running.lock().await.contains_key(id);
-        // 地址范围切换使用独立的最小载荷；运行中禁止修改实例配置。
-        let scope_only = p.as_object().is_some_and(|fields| {
+        // 运行中仅允许单独切换访问范围或展示地址。
+        let address_only = p.as_object().is_some_and(|fields| {
             fields.len() == 2
                 && fields.contains_key("id")
-                && fields.get("lan").is_some_and(Value::is_boolean)
+                && (fields.get("lan").is_some_and(Value::is_boolean)
+                    || fields.get("lanAddress").is_some_and(Value::is_string))
         });
-        if was_running && !scope_only {
+        if was_running && !address_only {
             return Err(Error::message(
                 "launcher.instances.errors.stopBeforeEditing",
             ));

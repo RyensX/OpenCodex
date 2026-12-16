@@ -4,7 +4,7 @@ use crate::{
     enhancements::token_usage::Prices,
     gateway,
     locale::Locale,
-    network::access_url,
+    network::{access_url, lan_addresses},
     root,
 };
 pub fn run() {
@@ -35,7 +35,12 @@ pub fn run() {
         let instance = store
             .instance(id)
             .unwrap_or_else(|error| panic!("{}", error.localized(locale)));
-        let url = access_url(instance.lan, instance.web_port);
+        let addresses = instance.lan.then(lan_addresses).unwrap_or_default();
+        let url = access_url(
+            &addresses,
+            instance.lan_address.as_deref(),
+            instance.web_port,
+        );
         let fixture = cfg!(debug_assertions) && args.iter().any(|a| a == "--fixture");
         let prices = Prices::new(
             store.root.clone(),

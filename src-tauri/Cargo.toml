@@ -8,6 +8,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 dunce = "1"
+if-addrs = { version = "0.16", features = ["link-local"] }
 flate2 = "1"
 sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
