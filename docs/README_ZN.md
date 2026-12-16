@@ -3,7 +3,7 @@
 **中文** | [English](../README.md)
 
 OpenCodex 是一个 Codex(ChatGPT)增强插件，它可以让你直接**通过web访问**Codex，
-同时还提供许多**增强插件**，让你可以愉快地随时随地AI Coding。
+同时还提供许多**增强功能**提高使用体验，让你可以愉快地随时随地AI Coding。
 
 ![OpenCodex 功能概览](images/features-zh.png)
 <p align="center">
@@ -37,7 +37,9 @@ OpenCodex 是一个 Codex(ChatGPT)增强插件，它可以让你直接**通过we
 
 ## 内置增强功能
 
-OpenCodex带有一些增强Codex体验的增强功能，可以看看有你想要的
+OpenCodex带有一些增强Codex体验的增强功能，可以看看有没有你想要的。
+
+增强功能会**同时作用**于本地Codex和Web Codex，现在两者可以**同时使用**、**实时同步**。
 
 | 功能 | 何时生效 | 作用 |
 | --- | --- | --- |

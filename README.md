@@ -3,7 +3,7 @@
 [中文](docs/README_ZN.md) | **English**
 
 OpenCodex is a plugin for Codex (ChatGPT) that lets you **access Codex directly from a web browser**.
-It also includes **built-in enhancements** for coding with AI wherever you are.
+It also includes **built-in enhancements** that improve the Codex experience and make it easier to code with AI wherever you are.
 
 ![OpenCodex features](docs/images/features-en.png)
 <p align="center">
@@ -38,6 +38,8 @@ There are still a few reasons to use OpenCodex:
 ## Built-in enhancements
 
 Explore the built-in enhancements to see which ones fit your workflow.
+
+Enhancements apply to **both Codex Desktop and Codex in the browser**. You can now **use both at the same time** and **stay in sync in real time**.
 
 | Feature | When it applies | What it does |
 | --- | --- | --- |
