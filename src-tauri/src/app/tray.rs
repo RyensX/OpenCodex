@@ -13,6 +13,12 @@ const TRAY: &str = "opencodex";
 
 pub fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        // macOS 先恢复 Dock 图标，再显示应用并聚焦主窗口。
+        #[cfg(target_os = "macos")]
+        {
+            let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+            let _ = app.show();
+        }
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();

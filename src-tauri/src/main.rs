@@ -58,8 +58,20 @@ fn main() {
         .on_window_event(|window, event| {
             // 关闭主窗口只隐藏界面，显式退出仍由 Exit 统一清理服务。
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" && window.hide().is_ok() {
+                if window.label() != "main" {
+                    return;
+                }
+                // macOS 隐藏应用后切换为仅在菜单栏常驻的模式。
+                #[cfg(target_os = "macos")]
+                let hidden = window.app_handle().hide();
+                #[cfg(not(target_os = "macos"))]
+                let hidden = window.hide();
+                if hidden.is_ok() {
                     api.prevent_close();
+                    #[cfg(target_os = "macos")]
+                    let _ = window
+                        .app_handle()
+                        .set_activation_policy(tauri::ActivationPolicy::Accessory);
                 }
             }
         })
