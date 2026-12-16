@@ -1,5 +1,5 @@
 import { $ } from './dom.js';
-import { state, busy, beginAction, endAction } from './state.js';
+import { state, busy, pending, beginAction, endAction } from './state.js';
 
 export const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
 
@@ -24,8 +24,10 @@ export function createActions({ render, notice }) {
       $('action-confirm-cancel').focus();
     });
   }
+  // 多个实例可以同时发起操作，共用的确认框逐个展示。
+  let confirmations = Promise.resolve();
   async function act(action, payload = {}) {
-    if (busy) return false;
+    if (busy || pending.has(payload.id) || (!payload.id && pending.size)) return false;
     beginAction(action, payload.id);
     notice('');
     $('dialog-error').hidden = true;
@@ -34,7 +36,9 @@ export function createActions({ render, notice }) {
       let result = await invoke('action', { action, payload });
       // 后端提供当前操作说明，确认后重新校验状态并执行。
       while (result.confirmation) {
-        if (!(await confirmAction(result.confirmation))) return false;
+        const details = result.confirmation;
+        confirmations = confirmations.then(() => confirmAction(details));
+        if (!(await confirmations)) return false;
         result = await invoke('action', {
           action,
           payload: { ...payload, confirmation: result.confirmation }
@@ -50,7 +54,7 @@ export function createActions({ render, notice }) {
       notice(String(error), true);
       return false;
     } finally {
-      endAction();
+      endAction(payload.id);
       if (state) render(state);
     }
   }

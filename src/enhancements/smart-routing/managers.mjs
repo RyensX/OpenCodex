@@ -2,7 +2,7 @@ import { t } from '../i18n.mjs';
 import { wrapManager } from './submissions.mjs';
 
 // 挂载前保存原有入口，内部分类请求直接使用它，避免再次经过提交代理。
-export function desktopManagers(objects) {
+export function desktopManagers(objects, remember) {
   const managers = objects.filter(value =>
     Object.hasOwn(value, 'forHost') && Object.hasOwn(value, 'collectAppStateSnapshot'));
   if (!managers.length && objects.some(value => {
@@ -10,6 +10,8 @@ export function desktopManagers(objects) {
     catch { return false; }
   })) throw Error(t('enhancements.errors.messageManagerNotReady'));
 
+  // 记录原管理器，卸载时仍按原路径恢复方法。
+  remember?.(...managers);
   const restores = [];
   let active = true;
   return {

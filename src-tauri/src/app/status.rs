@@ -1,9 +1,73 @@
 //! 管理器状态快照；诊断收集时机与现有轮询行为一致。
-use super::{AppState, RuntimeEntry};
+use super::{AppState, Locale, RuntimeEntry};
 use crate::network::access_url;
 use crate::{config, process};
 use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, LazyLock, Mutex,
+    },
+};
+use tauri::Emitter;
+use tokio::sync::Notify;
+
+// 连续变化只保留实例 ID，发送时读取最新运行状态。
+static CHANGED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+static READY: Notify = Notify::const_new();
+static REVISION: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn instance_changed(id: &str) {
+    let mut changed = CHANGED.lock().unwrap();
+    if changed.insert(id.to_owned()) && changed.len() == 1 {
+        READY.notify_one();
+    }
+}
+
+impl RuntimeEntry {
+    // 快照与增量共享动态字段，进程、版本、网络地址只在完整校准时读取。
+    async fn runtime(entry: Option<&Self>, locale: Locale) -> Value {
+        if let Some(entry) = entry {
+            let gateway = &entry.service.gateway;
+            let connection = gateway.attachment.status(locale).await;
+            let (clients, connections) = gateway.connections().await;
+            json!({
+                "running":true,"connection":connection,"connections":connections,"clients":clients,
+                "startedAt":entry.started_at,"uptimeSeconds":entry.started.elapsed().as_secs_f64()
+            })
+        } else {
+            json!({
+                "running":false,"connection":{"phase":"stopped","message":locale.text("attachment.status.disconnected")},
+                "connections":[],"clients":0,"startedAt":null,"uptimeSeconds":0
+            })
+        }
+    }
+}
+
 impl AppState {
+    pub async fn publish_changes(self: Arc<Self>, app: tauri::AppHandle) {
+        loop {
+            READY.notified().await;
+            let ids = std::mem::take(&mut *CHANGED.lock().unwrap());
+            let locale = self.locale().await;
+            let mut runtimes = serde_json::Map::new();
+            // 与完整快照在同一把锁内分配版本，避免旧响应覆盖新推送。
+            let running = self.running.lock().await;
+            let revision = REVISION.fetch_add(1, Ordering::Relaxed);
+            for id in ids {
+                let runtime = RuntimeEntry::runtime(running.get(&id), locale).await;
+                runtimes.insert(id, runtime);
+            }
+            drop(running);
+            let _ = app.emit_to(
+                "main",
+                "instances-changed",
+                json!({"revision":revision,"runtimes":runtimes}),
+            );
+        }
+    }
+
     // 每个实例持有自己的网关与生命周期，停止一个实例不遍历其他网关。
     pub(super) async fn collect_diagnostics(&self, entry: &RuntimeEntry) {
         let entries =
@@ -26,6 +90,7 @@ impl AppState {
         let processes = process::list();
         let running = self.running.lock().await;
         let mut runtimes = serde_json::Map::new();
+        let revision = REVISION.fetch_add(1, Ordering::Relaxed);
         let mut clients = 0;
         let mut connected = 0;
         for instance in instances {
@@ -34,18 +99,16 @@ impl AppState {
                 instance["lan"] == true,
                 instance["webPort"].as_u64().unwrap() as u16,
             );
-            let mut value = if let Some(entry) = running.get(id) {
+            let entry = running.get(id);
+            if let Some(entry) = entry {
                 self.collect_diagnostics(entry).await;
-                let connection = entry.service.gateway.attachment.status(locale).await;
-                let count = entry.service.gateway.count().await;
-                clients += count;
-                if connection["phase"] == "attached" {
-                    connected += 1;
-                }
-                json!({"running":true,"connection":connection,"connections":entry.service.gateway.connections().await,"clients":count,"startedAt":entry.started_at,"uptimeSeconds":entry.started.elapsed().as_secs_f64(),"url":url})
-            } else {
-                json!({"running":false,"connection":{"phase":"stopped","message":locale.text("attachment.status.disconnected")},"clients":0,"uptimeSeconds":0,"url":url})
-            };
+            }
+            let mut value = RuntimeEntry::runtime(entry, locale).await;
+            value["url"] = json!(url);
+            clients += value["clients"].as_u64().unwrap();
+            if value["connection"]["phase"] == "attached" {
+                connected += 1;
+            }
             let original: config::Instance = serde_json::from_value(instance.clone()).unwrap();
             let local = processes
                 .as_ref()
@@ -104,6 +167,6 @@ impl AppState {
             .iter()
             .map(|entry| json!({"time":entry["time"],"message":entry[message]}))
             .collect();
-        json!({"config":config,"runtimes":runtimes,"summary":{"runningInstances":running.len(),"connectedInstances":connected,"connections":clients,"uptimeSeconds":uptime},"logs":logs,"tokenPricingUpdatedAt":self.prices.snapshot().updated_at})
+        json!({"revision":revision,"config":config,"runtimes":runtimes,"summary":{"runningInstances":running.len(),"connectedInstances":connected,"connections":clients,"uptimeSeconds":uptime},"logs":logs,"tokenPricingUpdatedAt":self.prices.snapshot().updated_at})
     }
 }

@@ -104,16 +104,19 @@ pub(super) struct Connections {
 }
 impl Gateway {
     // 展示真实 TCP 来源地址，按认证会话分组，避免把多个标签页误认为独立登录。
-    pub async fn connections(&self) -> Vec<Value> {
+    pub async fn connections(&self) -> (usize, Vec<Value>) {
+        // 同一把锁内统计在线标签页和会话，保证列表与总数一致。
+        let mut count = 0;
         let peers = self.connections.peers.lock().await;
         let mut groups: HashMap<String, Value> = HashMap::new();
         for (id, peer) in peers.iter().filter(|(_, peer)| peer.tx.is_some()) {
+            count += 1;
             let entry = groups
                 .entry(peer.owner.clone())
                 .or_insert(json!({"client":id,"address":peer.address,"tabs":0}));
             entry["tabs"] = json!(entry["tabs"].as_u64().unwrap() + 1);
         }
-        groups.into_values().collect()
+        (count, groups.into_values().collect())
     }
     pub async fn remove_connection(&self, client: &str) -> Result<()> {
         let owner = self
@@ -136,15 +139,6 @@ impl Gateway {
             peer.close(4001, "Access revoked");
         }
         Ok(())
-    }
-    pub async fn count(&self) -> usize {
-        self.connections
-            .peers
-            .lock()
-            .await
-            .values()
-            .filter(|p| p.tx.is_some())
-            .count()
     }
     pub(super) async fn deliver(&self, id: &str, frame: Value) {
         let wire = frame.to_string();
@@ -299,6 +293,8 @@ impl Gateway {
                     let _ = tx.send(Message::Text(wire.clone().into()));
                 }
             }
+            // 新建和恢复标签页都会改变列表中的连接数。
+            crate::app::instance_changed(&self.instance.id);
             Ok(peer.recovery.as_ref().map(|state| state.generation))
         }
     }
@@ -342,6 +338,8 @@ impl Gateway {
         }) else {
             return;
         };
+        // 读取快照会等待 peers 锁释放，看到本次断开后的结果。
+        crate::app::instance_changed(&self.instance.id);
         if !finished && peer.recovery.is_some() {
             peer.tx = None;
             peer.detached_until = now() + 300;

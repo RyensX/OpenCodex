@@ -4,7 +4,7 @@ import { setLocale } from '../i18n.mjs';
 import { t } from './i18n.mjs';
 
 // 接入层只识别消息能力；增强业务由网页与客户端共用的运行时处理。
-export function mountLocal(objects, settings, owner, publish, createLauncher) {
+export function mountLocal(objects, settings, owner, publish, createLauncher, remember) {
   const existing = globalThis.__ocEnhancements;
   if (existing?.owner === owner) {
     existing.update(settings);
@@ -28,13 +28,14 @@ export function mountLocal(objects, settings, owner, publish, createLauncher) {
   if (endpoints.length !== 1 || hubs.length !== 1)
     throw Error(t('enhancements.errors.messagingInterfaceMissing'));
   const [endpoint] = endpoints, [hub] = hubs;
+  remember?.(endpoint, hub);
   const descriptor = Object.getOwnPropertyDescriptor(endpoint, 'postMessage');
   const original = endpoint.postMessage;
   let disposed = false, timer;
   const waiting = new Map();
   // 插件先提供宿主能力，公共功能创建完成后才安装提交拦截器。
   const send = message => original.call(endpoint, message);
-  const client = clientFeatures({ objects, settings, owner, send, createLauncher });
+  const client = clientFeatures({ objects, remember, settings, owner, send, createLauncher });
   const effects = enhancements(settings, send, publish, () => client);
   function fail(message, error) {
     hub.dispatchHostMessage({

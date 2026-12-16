@@ -20,6 +20,7 @@ impl AppState {
             clock.0 = std::time::Duration::ZERO;
         }
         if let Some(entry) = entry {
+            super::instance_changed(id);
             self.collect_diagnostics(&entry).await;
             entry.service.stop().await;
             let stopped = |locale: Locale| {
@@ -45,7 +46,7 @@ impl AppState {
         &self,
         id: &str,
         fixture: bool,
-        known_port: Option<u16>,
+        launch: Option<(u16, Option<process::Process>)>,
     ) -> Result<()> {
         if self.running.lock().await.contains_key(id) {
             return Ok(());
@@ -59,13 +60,18 @@ impl AppState {
             )
         };
         // 重启期间客户端可能被替换；复用进程时使用它实际公布的端口。
-        if let Some(port) = known_port {
+        let initial = if let Some((port, process)) = launch {
             instance.port = port;
+            process
         } else if !fixture {
-            if let Some(port) = process::find(&instance)?.and_then(|p| p.port) {
+            let process = process::find(&instance)?;
+            if let Some(port) = process.as_ref().and_then(|p| p.port) {
                 instance.port = port;
             }
-        }
+            process
+        } else {
+            None
+        };
         let started = |locale: Locale| {
             locale
                 .format(
@@ -75,8 +81,15 @@ impl AppState {
                 .into_owned()
         };
         let (started_zh, started_en) = (started(Locale::Chinese), started(Locale::English));
-        let service =
-            gateway::Gateway::start(root, config, instance, fixture, self.prices.clone()).await?;
+        let service = gateway::Gateway::start_with_process(
+            root,
+            config,
+            instance,
+            fixture,
+            self.prices.clone(),
+            initial,
+        )
+        .await?;
         // 首个实例启动时继续累计；最后一个断开时暂停。
         {
             let mut clock = self.uptime.lock().await;
@@ -92,6 +105,7 @@ impl AppState {
                 started_at: auth::now(),
             },
         );
+        super::instance_changed(id);
         self.log(started_zh, started_en).await;
         Ok(())
     }
@@ -206,9 +220,9 @@ impl AppState {
             let store = self.store.lock().await;
             (store.instance(id)?, store.config.language.resolve())
         };
-        let port = if let Some(existing) = process::find(&instance)? {
+        let launch = if let Some(existing) = process::find(&instance)? {
             if let Some(port) = existing.port {
-                port
+                (port, Some(existing))
             } else {
                 // 进程身份随确认数据返回；确认期间发生变化时重新展示，避免重启其他进程。
                 let title = locale.text("launcher.instances.restartAndConnect");
@@ -221,14 +235,14 @@ impl AppState {
                     return Ok(Some(json!({"confirmation":confirmation})));
                 }
                 self.stop_instance(id).await;
-                process::restart(&instance, existing).await?
+                (process::restart(&instance, existing).await?, None)
             }
         } else {
             process::launch(&instance)?;
-            instance.port
+            (instance.port, None)
         };
-        // 新进程初始化期间不再枚举一次，网关直接等待已确定的 CDP 端口。
-        self.connect_with(id, false, Some(port)).await?;
+        // 首次接入复用刚匹配的进程，冷启动和后续重试重新检查进程。
+        self.connect_with(id, false, Some(launch)).await?;
 
         Ok(None)
     }

@@ -28,6 +28,10 @@ impl Attachment {
         if message.is_empty() {
             return;
         }
+        self.log(instance, message, message_en).await;
+    }
+
+    pub(super) async fn log(&self, instance: &Instance, message: String, message_en: String) {
         let mut logs = self.diagnostics.write().await;
         logs.push(json!({
             "time":crate::auth::now(),

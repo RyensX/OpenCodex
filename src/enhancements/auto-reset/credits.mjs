@@ -1,7 +1,7 @@
 const creditsPath = '/wham/rate-limit-reset-credits';
 
 // 只在客户端定位官方服务，启动器仅接收候选卡 ID。
-export function resetCredits(objects) {
+export function resetCredits(objects, remember) {
   const service = objects.find(value => {
     try {
       return Object.hasOwn(value, 'CodexRequest') &&
@@ -10,6 +10,8 @@ export function resetCredits(objects) {
     } catch { return false; }
   })?.CodexRequest;
 
+  // 保留服务本身，避免连带持有整个模块。
+  if (service) remember?.({ CodexRequest: service });
   function eligible(expires, cutoff, now = Date.now()) {
     return now < expires && expires <= cutoff;
   }

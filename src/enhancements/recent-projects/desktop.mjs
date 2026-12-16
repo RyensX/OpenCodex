@@ -1,7 +1,7 @@
 import { orderKey, preferencesKey, sortKey } from './ranking.mjs';
 
 // 复用附着时已发现的对象。只保留侧栏需要的信号、查询缓存和会话目录。
-export function desktopSidebar(objects) {
+export function desktopSidebar(objects, remember) {
   const keys = [orderKey, sortKey, preferencesKey];
   const signals = new Map();
   const clients = new Set();
@@ -26,6 +26,14 @@ export function desktopSidebar(objects) {
       const client = Object.getOwnPropertyDescriptor(object, 'queryClient').value;
       if (typeof client?.getQueryCache === 'function') clients.add(client);
     }
+    // 模块发现路径提供目录信号，跟随最新值，沿用已有的订阅生命周期。
+    if (Object.hasOwn(object, 'catalogReader')) {
+      const reader = object.catalogReader;
+      catalog = { catalogReader: reader, get current() {
+        const current = reader.get();
+        return { reader, keys: current.keys, read: key => current.read(key) };
+      } };
+    }
     if (Object.hasOwn(object, 'current')) {
       const value = Object.getOwnPropertyDescriptor(object, 'current').value;
       if (
@@ -46,6 +54,10 @@ export function desktopSidebar(objects) {
         );
   const order = signals.get(orderKey);
   if (typeof order?.set !== 'function' || !cache) return;
+  // 重连重新订阅当前目录，缓存条目只包含实际使用的信号和查询客户端。
+  for (const [key, signal] of signals) remember?.({ key, signal });
+  for (const queryClient of clients) remember?.({ queryClient });
+  if (catalog) remember?.(catalog);
   const listeners = new Set();
   let applied, reader, unsubscribeReader, projects;
   function readCatalog() {

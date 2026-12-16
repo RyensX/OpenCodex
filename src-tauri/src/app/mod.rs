@@ -5,6 +5,7 @@ mod instances;
 mod rules;
 mod settings;
 mod status;
+pub(crate) use status::instance_changed;
 #[cfg(test)]
 mod tests;
 pub mod tray;

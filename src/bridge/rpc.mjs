@@ -1,7 +1,7 @@
 import { adaptServices } from './services.mjs';
 
 // 本函数在本机主世界执行，只复用官方 RPC 实现，不访问主进程私有闭包。
-export function mountRpc(objects, marker) {
+export function discoverRpc(objects) {
   const has = (object, keys) => keys.every((key) => typeof object?.[key] === 'function');
   const cores = objects.filter((object) => {
     try {
@@ -16,16 +16,16 @@ export function mountRpc(objects, marker) {
       return false;
     }
   });
-  const sessionTypes = objects.filter(
+  // 两种类型都从原型对象中识别，共用一次候选筛选。
+  const prototypes = objects.filter(object => Object.hasOwn(object, 'constructor'));
+  const sessionTypes = prototypes.filter(
     (object) =>
-      Object.hasOwn(object, 'constructor') &&
       ['getRemoteMain', 'getStats', 'drain'].every(
         (key) => Object.hasOwn(object, key) && typeof object[key] === 'function'
       )
   );
-  const stubTypes = objects.filter(
+  const stubTypes = prototypes.filter(
     (object) =>
-      Object.hasOwn(object, 'constructor') &&
       ['dup', 'onRpcBroken', 'map'].every(
         (key) => Object.hasOwn(object, key) && typeof object[key] === 'function'
       )
@@ -40,6 +40,11 @@ export function mountRpc(objects, marker) {
     (object) => object.entry === core.imports[0] && typeof object.dup === 'function'
   );
   if (!mainReference) throw Error('本机 RPC 主引用不可用');
+  return { core, Session, Stub, Target, mainReference };
+}
+
+// 只复用本机服务引用，每次接入重新创建网页会话。
+export function attachRpc({ core, Session, Stub, Target, mainReference }, marker) {
   const peers = new Map(),
     waiting = new Map(),
     restores = [];
@@ -211,33 +216,6 @@ export function mountRpc(objects, marker) {
       'invalidateQueryCache'
     ]
   };
-  for (const [name, methods] of Object.entries(notifications)) {
-    const service = local.services[name];
-    if (!service) continue;
-    const prototype = Object.getPrototypeOf(service);
-    for (const nameOfMethod of methods) {
-      const descriptor = Object.getOwnPropertyDescriptor(prototype, nameOfMethod);
-      if (typeof descriptor?.value !== 'function' || !descriptor.configurable) continue;
-      const initial = descriptor.value;
-      const wrapped = function (...args) {
-        const result = initial.apply(this, args);
-        if (this === service)
-          for (const peer of peers.values())
-            if (peer.remote && !peer.ended) {
-              const call = peer.remote.services[name][nameOfMethod](...args);
-              Promise.resolve(call)
-                .catch(() => {})
-                .finally(() => call[Symbol.dispose]?.());
-            }
-        return result;
-      };
-      Object.defineProperty(prototype, nameOfMethod, { ...descriptor, value: wrapped });
-      restores.push(() => {
-        if (prototype[nameOfMethod] === wrapped)
-          Object.defineProperty(prototype, nameOfMethod, descriptor);
-      });
-    }
-  }
   const onMessage = (event) => {
     if (event.source !== window || event.data?.marker !== marker) return;
     const { action, client } = event.data;
@@ -272,7 +250,35 @@ export function mountRpc(objects, marker) {
       nativeBroken: !!core.abortReason
     })
   };
+  // 先登记可卸载的运行时，挂载中途失败时可以恢复已经替换的方法。
   globalThis.__ocRpc = runtime;
+  for (const [name, methods] of Object.entries(notifications)) {
+    const service = local.services[name];
+    if (!service) continue;
+    const prototype = Object.getPrototypeOf(service);
+    for (const nameOfMethod of methods) {
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, nameOfMethod);
+      if (typeof descriptor?.value !== 'function' || !descriptor.configurable) continue;
+      const initial = descriptor.value;
+      const wrapped = function (...args) {
+        const result = initial.apply(this, args);
+        if (this === service)
+          for (const peer of peers.values())
+            if (peer.remote && !peer.ended) {
+              const call = peer.remote.services[name][nameOfMethod](...args);
+              Promise.resolve(call)
+                .catch(() => {})
+                .finally(() => call[Symbol.dispose]?.());
+            }
+        return result;
+      };
+      Object.defineProperty(prototype, nameOfMethod, { ...descriptor, value: wrapped });
+      restores.push(() => {
+        if (prototype[nameOfMethod] === wrapped)
+          Object.defineProperty(prototype, nameOfMethod, descriptor);
+      });
+    }
+  }
   window.addEventListener('message', onMessage);
   return { attached: true };
 }

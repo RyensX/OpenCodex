@@ -1,7 +1,7 @@
 import { icon, decorateIcons } from './icons.js';
 import { $ } from './dom.js';
 import { invoke, createActions } from './api.js';
-import { busy, applySnapshot, createPolling } from './state.js';
+import { busy, pending, applySnapshot, createPolling } from './state.js';
 import { createLauncher } from '../src/enhancements/launcher.mjs';
 import { connectEnhancements } from './enhancements.js';
 import { createSettings } from './settings.js';
@@ -43,7 +43,7 @@ function renderLanguage() {
   $('crumb').textContent = t(titles[page]);
 }
 function render(value) {
-  applySnapshot(value);
+  if (!applySnapshot(value)) return;
   // 后端快照携带生效语言，先更新文案，再渲染依赖语言的动态视图。
   if (locale() !== value.config.locale) {
     setLocale(value.config.locale);
@@ -55,7 +55,7 @@ function render(value) {
   settings.render(value);
   logs.render(value);
   for (const node of document.querySelectorAll('form button:not([type="button"]),#add'))
-    node.disabled = busy;
+    node.disabled = busy || pending.size > 0;
 }
 for (const nav of document.querySelectorAll('[data-page]')) {
   nav.onclick = () => {
@@ -104,7 +104,7 @@ async function checkRelease() {
 void checkRelease();
 window.addEventListener('focus', checkRelease);
 window.setInterval(checkRelease, 24 * 60 * 60 * 1000);
-const syncForeground = createPolling({ invoke, render, notice, tickTimes });
+const syncForeground = createPolling({ invoke, render, renderInstances: instances.render, notice, tickTimes });
 // 关于信息读取打包后的应用版本，与 Cargo 清单保持一致。
 window.__TAURI__.app
   .getVersion()
@@ -115,7 +115,7 @@ window.__TAURI__.app
 try {
   await connectEnhancements(enhancements, notice);
   render(await invoke('status'));
-  syncForeground();
+  syncForeground(true);
 } catch (error) {
   notice(t('launcher.errors.initialConnection', { error: String(error) }), true);
 }

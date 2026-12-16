@@ -4,6 +4,7 @@ mod counters;
 pub use counters::{counters, increment, load_counters};
 mod discovery;
 pub(crate) mod launcher;
+mod preload;
 use crate::assets::{policy, Asset, Generation};
 use crate::{
     cdp::Cdp,
@@ -32,6 +33,7 @@ pub struct Live {
 pub struct Attachment {
     // 每个消息只复制附着句柄，避免反复复制 preload 源码和启动元数据。
     pub live: Arc<RwLock<Option<Arc<Live>>>>,
+    instance_id: String,
     state: Arc<RwLock<Value>>,
     pub frames: broadcast::Sender<Arc<Value>>,
     pub diagnostics: Arc<RwLock<Vec<Value>>>,
@@ -39,10 +41,11 @@ pub struct Attachment {
     usage: UsageSource,
 }
 impl Attachment {
-    pub fn new(usage: UsageSource) -> Self {
+    pub fn new(instance_id: String, usage: UsageSource) -> Self {
         let (frames, _) = broadcast::channel(4096);
         Self {
             live: Arc::new(RwLock::new(None)),
+            instance_id,
             state: Arc::new(RwLock::new(json!({"phase":"stopped"}))),
             frames,
             diagnostics: Arc::new(RwLock::new(vec![])),
@@ -62,7 +65,11 @@ impl Attachment {
     pub async fn set_status(&self, mut status: Value, message: &str) {
         status["message"] = json!(Locale::Chinese.text(message));
         status["messageEn"] = json!(Locale::English.text(message));
+        self.publish_status(status).await;
+    }
+    async fn publish_status(&self, status: Value) {
         *self.state.write().await = status;
+        crate::app::instance_changed(&self.instance_id);
     }
     // 设置和调度记录通过独立控制通道同步，不混入官方业务 IPC。
     pub async fn update_settings(&self, settings: Value) {
@@ -149,7 +156,15 @@ impl Attachment {
             Ok(Asset::new(r["status"].as_u64().ok_or(Error::message("gateway.resources.errors.statusMissing"))? as u16,r["type"].as_str().unwrap_or("application/octet-stream").to_owned(),data.into(),mode))
         }).await
     }
-    pub async fn run(self, i: Instance, root: std::path::PathBuf, mut stop: watch::Receiver<bool>) {
+    pub async fn run(
+        self,
+        i: Instance,
+        root: std::path::PathBuf,
+        mut initial: Option<crate::process::Process>,
+        mut stop: watch::Receiver<bool>,
+    ) {
+        // 冷启动先快速探测，长时间离线时恢复原来的三秒间隔。
+        let mut delay_ms = 100;
         let mut attempt = 0;
         let mut last_error = None;
         while !*stop.borrow() {
@@ -159,9 +174,10 @@ impl Attachment {
                 "attachment.status.connecting",
             )
             .await;
-            let result = self.connect(&i).await;
+            let result = self.connect(&i, initial.take()).await;
             match result {
                 Ok(live) => {
+                    delay_ms = 100;
                     last_error = None;
                     if *stop.borrow() {
                         Self::clean(&live).await;
@@ -227,6 +243,11 @@ impl Attachment {
                             }
                         }
                     }
+                    self.set_status(
+                        json!({"phase":"connecting"}),
+                        "attachment.status.connecting",
+                    )
+                    .await;
                     *self.live.write().await = None;
                     let _ = self.frames.send(Arc::new(json!({"op":"detached"})));
                     Self::clean(&live).await;
@@ -236,6 +257,10 @@ impl Attachment {
                     let chinese = error.localized(Locale::Chinese);
                     let english = error.localized(Locale::English);
                     if last_error.as_ref() != Some(&error) {
+                        // 窗口已经出现时，桥接初始化从短间隔重新计时。
+                        if last_error == Some(Error::message("attachment.errors.windowMissing")) {
+                            delay_ms = 100;
+                        }
                         let failure = |locale: Locale, detail: &str| {
                             locale.format(
                                 "launcher.logs.attachmentFailed",
@@ -253,15 +278,21 @@ impl Attachment {
                         }
                         last_error = Some(error.clone());
                     }
-                    *self.state.write().await =
-                        json!({"phase":"waiting","message":chinese,"messageEn":english});
+                    self.publish_status(
+                        json!({"phase":"waiting","message":chinese,"messageEn":english}),
+                    )
+                    .await;
                 }
             }
             if !*stop.borrow() {
-                tokio::select! {_=tokio::time::sleep(std::time::Duration::from_secs(3))=>{},_=stop.changed()=>break}
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(delay_ms)) => {},
+                    _ = stop.changed() => break,
+                }
+                delay_ms = (delay_ms * 2).min(3000);
             }
         }
-        *self.state.write().await = json!({"phase":"stopped"});
+        self.publish_status(json!({"phase":"stopped"})).await;
     }
     async fn answer_usage(&self, live: Arc<Live>, payload: &Value) {
         let Ok(request) = serde_json::from_str::<Value>(payload.as_str().unwrap_or("")) else {

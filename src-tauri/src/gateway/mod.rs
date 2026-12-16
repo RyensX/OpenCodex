@@ -59,6 +59,17 @@ impl Gateway {
         fixture: bool,
         prices: Arc<Prices>,
     ) -> Result<Running> {
+        Self::start_with_process(root, config, instance, fixture, prices, None).await
+    }
+    // 仅第一次尝试使用启动器刚读取的进程信息。
+    pub async fn start_with_process(
+        root: PathBuf,
+        config: Config,
+        instance: Instance,
+        fixture: bool,
+        prices: Arc<Prices>,
+        initial: Option<crate::process::Process>,
+    ) -> Result<Running> {
         let listener = tokio::net::TcpListener::bind((
             if instance.lan { "0.0.0.0" } else { "127.0.0.1" },
             instance.web_port,
@@ -70,7 +81,7 @@ impl Gateway {
         let g = Arc::new(Self {
             #[cfg(test)]
             received: Mutex::new(vec![]),
-            attachment: Attachment::new(usage.clone()),
+            attachment: Attachment::new(instance.id.clone(), usage.clone()),
             auth: Mutex::new(Auth::new(
                 instance
                     .access_password
@@ -117,6 +128,7 @@ impl Gateway {
             tasks.push(tokio::spawn(attach.run(
                 instance,
                 g.root.clone(),
+                initial,
                 rx.clone(),
             )))
         } else {

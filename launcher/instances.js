@@ -15,8 +15,8 @@ const defaultDescription = instance =>
 // 实例相关视图持有筛选和弹窗状态，操作由统一入口执行。
 export function createInstances({ act, render, notice }) {
   let editing = null,
-    filter = 'all',
-    cardsKey = '';
+    filter = 'all';
+  const cardCache = new Map();
   const phases = {
     stopped: 'launcher.status.disconnected',
     connecting: 'launcher.status.connecting',
@@ -41,8 +41,9 @@ export function createInstances({ act, render, notice }) {
   }
 
   function instanceCard(instance, runtime) {
-    const running = runtime.running,
-      phase = runtime.connection.phase;
+    const action = pending.get(instance.id),
+      running = runtime.running,
+      phase = action === 'launch' && !running ? 'connecting' : runtime.connection.phase;
     const card = element('article', 'instance-card' + (running ? ' running' : ''));
     card.dataset.instance = instance.id;
     const main = element('div', 'instance-main'),
@@ -76,10 +77,10 @@ export function createInstances({ act, render, notice }) {
       );
     status.prepend(element('span', 'status-dot'));
     actions.append(status);
-    if (pending?.id === instance.id) {
+    if (action === 'launch' || action === 'disconnect') {
       actions.append(
         button(
-          t(pending.action === 'disconnect' ? 'launcher.instances.stopping' : 'launcher.instances.starting'),
+          t(action === 'disconnect' ? 'launcher.instances.stopping' : 'launcher.instances.starting'),
           () => {},
           null
         )
@@ -232,6 +233,8 @@ export function createInstances({ act, render, notice }) {
     metrics.append(uptime);
     footer.append(address, metrics);
     card.append(main, footer);
+    // 同一实例操作期间锁定本卡片，其他实例仍可响应。
+    if (action) for (const item of card.querySelectorAll('button')) item.disabled = true;
     return card;
   }
   let connectionInstance = null,
@@ -247,7 +250,7 @@ export function createInstances({ act, render, notice }) {
       a.client.localeCompare(b.client)
     );
     // 状态轮询时保留条目与按钮焦点，只有会话列表变化才重建。
-    const key = JSON.stringify([locale(), connectionInstance, connections, busy]);
+    const key = JSON.stringify([locale(), connectionInstance, connections, busy, pending.has(connectionInstance)]);
     if (key === connectionListKey) return;
     connectionListKey = key;
     list.replaceChildren();
@@ -267,6 +270,7 @@ export function createInstances({ act, render, notice }) {
         'trash',
         'button secondary compact connection-remove'
       );
+      remove.disabled = busy || pending.has(connectionInstance);
       remove.setAttribute('aria-label', t('launcher.instances.removeSession', { address: item.address }));
       row.append(graphic, copy, remove);
       list.append(row);
@@ -289,13 +293,13 @@ export function createInstances({ act, render, notice }) {
     $('remove-warning').hidden = !$('remove-data').checked;
   };
   $('cancel-remove').onclick = $('close-remove').onclick = () => {
-    if (!busy) $('remove-dialog').close();
+    if (!busy && !pending.has(removingInstance?.id)) $('remove-dialog').close();
   };
   $('remove-dialog').addEventListener('cancel', (event) => {
-    if (busy) event.preventDefault();
+    if (busy || pending.has(removingInstance?.id)) event.preventDefault();
   });
   $('confirm-remove').onclick = async () => {
-    if (!removingInstance || busy) return;
+    if (!removingInstance || busy || pending.has(removingInstance.id)) return;
     const controls = [...$('remove-dialog').querySelectorAll('button,input')];
     controls.forEach((node) => (node.disabled = true));
     try {
@@ -416,10 +420,23 @@ export function createInstances({ act, render, notice }) {
         : t('launcher.status.stopped');
     }
   }
+  function updateCard(instance, r) {
+    const { id } = instance;
+    const key = JSON.stringify([locale(), instance, r.running, r.connection.phase, r.clients,
+      r.url, r.installedVersion, r.localState, r.localStateError, busy, pending.get(id)]);
+    let entry = cardCache.get(id);
+    if (entry?.key !== key) {
+      const node = instanceCard(instance, r);
+      entry?.node.replaceWith(node);
+      entry = { key, node, instance };
+      cardCache.set(id, entry);
+    }
+    return entry.node;
+  }
   return {
     tickTimes,
-    render(value) {
-      if ($('connections-dialog').open) renderConnections();
+    render(value, changed) {
+      if ((!changed || changed.has(connectionInstance)) && $('connections-dialog').open) renderConnections();
       const { config, runtimes, summary } = value;
       $('header-state').textContent = summary.runningInstances
         ? t('launcher.overview.runningSummary', { count: summary.runningInstances })
@@ -435,39 +452,42 @@ export function createInstances({ act, render, notice }) {
       $('app-uptime').textContent = duration(
         summaryAnchor === null ? 0 : (performance.now() - summaryAnchor) / 1000
       );
+      // 推送不改变排序和筛选，只处理当前可见的变化卡片。
+      if (changed) {
+        for (const id of changed) {
+          const entry = cardCache.get(id);
+          if (entry) updateCard(entry.instance, runtimes[id]);
+        }
+        return;
+      }
       $('instance-count').textContent = config.instances.length;
       const search = $('search').value.trim().toLowerCase();
-      // 运行时间每轮更新文本，不参与卡片重建，保留菜单和焦点。
-      const visualStates = Object.entries(runtimes).map(([id, r]) => [
-        id,
-        r.running,
-        r.connection,
-        r.clients,
-        r.url,
-        r.installedVersion,
-        r.localState,
-        r.localStateError
-      ]);
-      const key = JSON.stringify([locale(), config.instances, visualStates, busy, filter, search]);
-      // 保持轮询期间 DOM 身份稳定，避免焦点、菜单和点击目标被替换。
-      if (key !== cardsKey) {
-        cardsKey = key;
-        const cards = $('cards');
-        cards.replaceChildren();
-        for (const instance of config.instances.filter(
-          (i) => (filter === 'all' || i.kind === filter) &&
-            [i.name, displayName(i)].some(name => name.toLowerCase().includes(search))
-        ))
-          cards.append(instanceCard(instance, runtimes[instance.id]));
-        if (!cards.childElementCount) {
-          const empty = element('div', 'empty-state');
-          empty.append(
-            icon('search', 26),
-            element('strong', '', t('launcher.instances.empty')),
-            element('p', '', t('launcher.instances.emptyHint'))
-          );
-          cards.append(empty);
-        }
+      // 按实例复用节点，计时和重试次数变化不打断其他卡片的菜单与焦点。
+      const cards = $('cards');
+      const visible = new Set();
+      for (const instance of config.instances) {
+        if (filter !== 'all' && instance.kind !== filter) continue;
+        if (![instance.name, displayName(instance)].some(name => name.toLowerCase().includes(search))) continue;
+        const { id } = instance;
+        const node = updateCard(instance, runtimes[id]);
+        const current = cards.children[visible.size];
+        if (current !== node) cards.insertBefore(node, current ?? null);
+        visible.add(id);
+      }
+      for (const [id, entry] of cardCache) {
+        if (visible.has(id)) continue;
+        entry.node.remove();
+        cardCache.delete(id);
+      }
+      cards.querySelector('.empty-state')?.remove();
+      if (!visible.size) {
+        const empty = element('div', 'empty-state');
+        empty.append(
+          icon('search', 26),
+          element('strong', '', t('launcher.instances.empty')),
+          element('p', '', t('launcher.instances.emptyHint'))
+        );
+        cards.append(empty);
       }
     }
   };

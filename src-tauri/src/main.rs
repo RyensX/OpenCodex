@@ -64,6 +64,7 @@ fn main() {
             }
         })
         .setup(move |app| {
+            tauri::async_runtime::spawn(state.clone().publish_changes(app.handle().clone()));
             app::tray::install(app.handle(), &state)?;
             tauri::async_runtime::spawn(state.prices.clone().run());
             Ok(())
