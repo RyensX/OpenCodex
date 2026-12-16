@@ -6,6 +6,9 @@ export function turnRoutes(schedule, publishRoute) {
   const routes = new Map(),
     pendingRoutes = new Map(),
     rpcRoutes = new Map();
+  // 端口释放后连同该端口的待处理回调一起回收，其他端口的同号回调互不影响。
+  let creationCallbacks = new WeakMap();
+  const directChannel = {};
   const routeKey = (value) => JSON.stringify([value.hostId, value.threadId, value.turnId]);
   const requestKey = (value) =>
     JSON.stringify([value.hostId, value.request?.id ?? value.message?.id]);
@@ -17,12 +20,38 @@ export function turnRoutes(schedule, publishRoute) {
     schedule();
   }
 
+  // 网页端按本次 startConversation 导出的回调编号匹配创建结果。
+  function acceptCreation(value, port = directChannel) {
+    const callbacks = creationCallbacks.get(port);
+    if (!callbacks?.size || !Array.isArray(value)) return;
+    if (value[0] === 'release') callbacks.delete(value[1]);
+    const call = value[1];
+    if (value[0] !== 'push' || call?.[0] !== 'pipeline' || call[2]?.length) return;
+    const onCreated = callbacks.get(call[1]);
+    if (!onCreated) return;
+    const result = call[3]?.[0];
+    const id = typeof result === 'string' ? result : result?.conversationId;
+    if (id) onCreated(id);
+    callbacks.delete(call[1]);
+  }
+
   return {
     routes,
     activeTurns,
     acceptRoute,
-    rememberSubmission(clientId, route, hostId) {
-      if (clientId) rpcRoutes.set(clientId, { ...route, hostId });
+    watchCreation(port = directChannel, args, onCreated) {
+      const options = args.find(item => item?.onSettled || item?.afterConversationCreated);
+      const ref = [options?.afterConversationCreated, options?.onSettled].find(item => item?.[0] === 'export');
+      if (!ref) return;
+      if (!creationCallbacks.has(port)) creationCallbacks.set(port, new Map());
+      creationCallbacks.get(port).set(ref[1], onCreated);
+    },
+    rememberSubmission(clientId, route, hostId, onCreated, threadId) {
+      if (clientId && (route || onCreated)) rpcRoutes.set(clientId, { route, hostId, onCreated, threadId });
+    },
+    pendingRoute(clientId, threadId) {
+      const pending = rpcRoutes.get(clientId);
+      if (pending && (!pending.threadId || pending.threadId === threadId)) return pending.route;
     },
     rememberRequest(value, route) {
       pendingRoutes.set(requestKey(value), {
@@ -45,7 +74,8 @@ export function turnRoutes(schedule, publishRoute) {
         }
       }
     },
-    observe(value) {
+    observe(value, port) {
+      acceptCreation(value, port);
       // 真实 RPC 提交通过客户端消息 ID 关联轮次，不按“最近一次任务”猜测。
       walkValues(value, (message) => {
         const params = message.params;
@@ -56,10 +86,13 @@ export function turnRoutes(schedule, publishRoute) {
           && activeTurns.get(params.threadId) === turnId) activeTurns.delete(params.threadId);
         const items = params.item ? [params.item] : params.turn?.items || [];
         for (const item of items) {
-          const route = rpcRoutes.get(item?.clientId);
-          if (!route || !turnId) continue;
+          const submission = rpcRoutes.get(item?.clientId);
+          if (!submission || !turnId) continue;
           rpcRoutes.delete(item.clientId);
-          const record = { ...route, threadId: params.threadId, turnId };
+          // 首轮沿用原生模型时仍要关联会话，只有实际选路才发布调度记录。
+          submission.onCreated?.(params.threadId);
+          if (!submission.route) continue;
+          const record = { ...submission.route, hostId: submission.hostId, threadId: params.threadId, turnId };
           acceptRoute(record);
           publishRoute(record);
         }
@@ -70,6 +103,7 @@ export function turnRoutes(schedule, publishRoute) {
     clear() {
       activeTurns.clear();
       pendingRoutes.clear();
+      creationCallbacks = new WeakMap();
       rpcRoutes.clear();
     }
   };

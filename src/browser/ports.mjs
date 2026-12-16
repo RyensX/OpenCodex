@@ -15,7 +15,8 @@ export function createPorts({ next, effects, send, fault }) {
     port.onmessage = (event) => {
       queue = queue
         .then(async () => {
-          const value = await effects.rpcOutgoing(event.data);
+          // 回调编号只在当前端口内唯一。端口重建后即使 key 相同也属于新的 RPC 会话。
+          const value = await effects.rpcOutgoing(event.data, port);
           // 宿主换代后，旧端口异步完成的分类结果不能发到新会话里。
           if (ports.get(key) !== port) return;
           effects.observe(value);
@@ -47,7 +48,7 @@ export function createPorts({ next, effects, send, fault }) {
       const port = ports.get(frame.key);
       if (port) {
         const value = codec.unpack(frame.body);
-        effects.observe(value);
+        effects.observe(value, port);
         port.postMessage(value, (frame.transfers || []).map(lookup));
       }
     },

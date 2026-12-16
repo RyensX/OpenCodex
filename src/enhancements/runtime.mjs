@@ -67,8 +67,8 @@ export function enhancements(initial, send, publishRoute, createPlatform) {
     acceptRoute(record) {
       pipeline?.acceptRoute(record);
     },
-    rpcOutgoing(value) {
-      return pipeline ? pipeline.rpcOutgoing(value) : value;
+    rpcOutgoing(value, port) {
+      return pipeline ? pipeline.rpcOutgoing(value, port) : value;
     },
     async outgoing(value) {
       if (disposed) throw Error(t('enhancements.errors.connectionClosed'));
@@ -81,8 +81,9 @@ export function enhancements(initial, send, publishRoute, createPlatform) {
       if (result !== null) observeOthers(result);
       return result;
     },
-    observe(value) {
-      pipeline?.observe(value);
+    observe(value, port) {
+      // 仅调度管线使用入站端口关联 RPC 回调，其他插件仍接收原始消息。
+      pipeline?.observe(value, port);
       observeOthers(value);
       schedule();
       return value;

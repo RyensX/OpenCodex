@@ -55,30 +55,24 @@ function renderProgress(records, retained) {
 }
 
 function showDetails(tooltip, button, record) {
+  // 详情直接展示本轮选路记录，分类回退标记随档位显示。
+  const tier = tierName(record);
+  const fallback = record.source === 'fallback' ? ' · ' + t('enhancements.smartRouting.route.fallback') : '';
   const rows = [
-    [t('enhancements.smartRouting.route.tier'), tierName(record)],
+    [t('enhancements.smartRouting.route.tier'), tier + fallback],
     [t('enhancements.smartRouting.settings.model'), record.model],
     [t('enhancements.smartRouting.settings.effort'), effortLabel(record)]
   ];
-  if (record.source === 'fallback') rows.push([t('enhancements.smartRouting.route.fallback'), '']);
   tooltip.render(button, rows, t('enhancements.smartRouting.title'));
 }
 
 // DOM 与菜单适配集中于视图，提交管线通过生命周期方法调用。
 export function routingView(router, schedule) {
-  const menu = modelMenu(
-    () => {
-      router.defaultAuto = true;
-      router.save();
-      schedule();
-    },
-    () => {
-      router.defaultAuto = false;
-      router.threads.clear();
-      router.save();
-      schedule();
-    }
-  );
+  function select(active) {
+    router.setAuto(active);
+    schedule();
+  }
+  const menu = modelMenu(() => select(true), () => select(false));
   const tooltip = detailTooltip('route');
   const style = document.createElement('style');
   // 标题与首行字段之间保留一行空白，仅作用于调度详情。
@@ -90,7 +84,7 @@ export function routingView(router, schedule) {
 
   return {
     render(settings, routes, activeTurns) {
-      menu.render(settings.enhancements.smartRouting, router.defaultAuto);
+      menu.render(settings.enhancements.smartRouting, router.usesAuto());
       const retained = new Set();
       if (settings.enhancements.smartRouting && settings.classification?.showRoute && routes.size) {
         const records = new Map();

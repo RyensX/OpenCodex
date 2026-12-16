@@ -20,7 +20,7 @@ export const messages = {
   'enhancements.smartRouting.settings.historyCount': ["分类历史轮数", "Prior turns for classification"],
   'enhancements.smartRouting.settings.fallbackModel': ["回退模型", "Fallback model"],
   'enhancements.smartRouting.settings.fallbackEffort': ["回退推理强度", "Fallback reasoning effort"],
-  'enhancements.smartRouting.settings.showRoute': ["显示实际调度模型与推理强度", "Show the selected model and reasoning effort"],
+  'enhancements.smartRouting.settings.showRoute': ["显示调度选用的模型与推理强度", "Show the selected model and reasoning effort"],
   'enhancements.smartRouting.settings.historyHint': ["历史来自当前网页发送的消息；模型分类使用临时只读会话。", "History uses messages sent from this page. Model classification runs in a temporary, read-only session."],
   'enhancements.smartRouting.settings.tiers': ["任务档位", "Task tiers"],
   'enhancements.smartRouting.tier.economy': ["经济", "Economy"],
