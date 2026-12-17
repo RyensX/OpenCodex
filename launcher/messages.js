@@ -75,7 +75,7 @@ export const messages = {
   'launcher.instanceForm.paths': ["配置目录", "Configuration directories"],
   'launcher.instanceForm.save': ["保存实例", "Save instance"],
   'launcher.instanceForm.editHint': ["调整实例名称和启动参数，账号数据目录保持独立。", "Change the name and launch options for this instance."],
-  'launcher.instanceForm.useDefaultPassword': ["留空使用默认密码，至少 6 个字符", "Use the default or enter 6+ characters"],
+  'launcher.instanceForm.passwordRequired': ["请输入密码，至少 6 个字符", "Enter a password of at least 6 characters"],
   'launcher.instanceForm.assignPort': ["留空自动分配", "Leave blank to assign automatically"],
   'launcher.instanceForm.userData': ["用户数据", "User data"],
   'launcher.instanceForm.defaultUserData': ["沿用本机默认用户数据目录", "Uses the default local user data directory"],

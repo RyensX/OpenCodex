@@ -351,9 +351,11 @@ export function createInstances({ act, render, notice }) {
       : t('launcher.instanceForm.addHint');
     $('dialog-error').hidden = true;
     // 两种模式共用所有字段，每次打开都按当前实例重新填值。
+    // 新建和编辑共用弹窗，编辑时允许留空以保留原密码。
+    $('instance-password').required = !instance;
     $('instance-password').placeholder = instance
       ? t('launcher.instanceForm.keepPassword')
-      : t('launcher.instanceForm.useDefaultPassword');
+      : t('launcher.instanceForm.passwordRequired');
     for (const [field, value] of [
       ['instance-port', instance?.port],
       ['instance-web-port', instance?.webPort]

@@ -8,11 +8,8 @@ use crate::{
 use serde_json::Value;
 impl AppState {
     pub(super) async fn add(&self, p: &Value) -> Result<()> {
-        let password = p["password"]
-            .as_str()
-            .filter(|v| !v.is_empty())
-            .map(config::instance_password_hash)
-            .transpose()?;
+        // 新建实例必须设置独立密码，缺失时按空密码校验。
+        let password = config::instance_password_hash(p["password"].as_str().unwrap_or_default())?;
         let mut store = self.store.lock().await;
         let port = |key: &str| p[key].as_u64().map(u16::try_from).transpose().map_err(err);
         let default_name = store
@@ -26,7 +23,7 @@ impl AppState {
             port("port")?,
             port("webPort")?,
             p["executable"].as_str().unwrap_or_default().into(),
-            password,
+            Some(password),
         )?;
 
         Ok(())
