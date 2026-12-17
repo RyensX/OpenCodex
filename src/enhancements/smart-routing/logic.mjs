@@ -35,10 +35,11 @@ function requestKey(id, hostId) { return JSON.stringify([hostId, typeof id, id])
 const selectionVersion = 2;
 // Auto 只在当前页面内保存，虚拟名称不会写入本机配置或发送到真实模型接口。
 export class AutoRouter {
-  constructor(settings, storage = null, getThreadId = () => null) {
+  constructor(settings, storage = null, getThreadId = () => null, submittedIdentity) {
     this.settings = settings;
     this.storage = storage;
     this.getThreadId = getThreadId;
+    this.submittedIdentity = submittedIdentity;
     this.pending = new Map();
     this.catalog = [];
     this.lastRoute = null;
@@ -75,6 +76,18 @@ export class AutoRouter {
   get defaultAuto() {
     return this.homeDraft.id === null && this.homeDraft.active;
   }
+  // 新建和重新打开会话共用同一份映射。正式 ID 已有选择时，旧临时记录不能覆盖它。
+  bindThread({ clientId, threadId }, active) {
+    const selection = this.threads.get(clientId) ?? active;
+    const migrate = !this.threads.has(threadId) && selection !== undefined;
+    if (!migrate && clientId && this.aliases.get(clientId) === threadId) return;
+    if (migrate) this.threads.set(threadId, selection);
+    if (clientId) {
+      this.aliases.set(clientId, threadId);
+      this.threads.delete(clientId);
+    }
+    this.save();
+  }
   moveHomeSelection(id) {
     if (!id || !this.defaultAuto || this.threads.has(id) || this.aliases.has(id)) return;
     // 原地补齐 ID，让已经发出、还在等待回包的创建请求也能识别这份草稿。
@@ -84,7 +97,7 @@ export class AutoRouter {
   }
   currentThread(clientThreadId) {
     const previous = this.visibleThread;
-    const current = this.getThreadId();
+    const current = this.getThreadId(identity => this.bindThread(identity));
     this.visibleThread = current;
     if (current === null) return this.homeDraft.id;
     // 发送可能先跳转再创建。请求和重绘交错时，优先关联请求指定的草稿。
@@ -104,6 +117,11 @@ export class AutoRouter {
   usesAuto(threadId) {
     if (!this.settings.enhancements.smartRouting) return false;
     const id = threadId === undefined ? this.currentThread() : threadId;
+    // 消息可能先于页面重绘到达，按正式 ID 补齐关联后再决定是否分类。
+    if (threadId && !this.threads.has(threadId)) {
+      const identity = this.submittedIdentity?.(threadId);
+      if (identity?.threadId === threadId) this.bindThread(identity);
+    }
     return id === null ? this.defaultAuto : this.threads.get(this.aliases.get(id) ?? id) === true;
   }
   setAuto(active, threadId = this.currentThread()) {
@@ -122,15 +140,8 @@ export class AutoRouter {
     return threadId => {
       if (bound || choices !== this.threads) return;
       bound = true;
-      const draftId = draft.id;
-      // 正式会话的显式选择优先，再读取等待期间用户对该草稿的最新选择。
-      if (!choices.has(threadId)) choices.set(threadId, choices.get(draftId) ?? active);
       if (draft === this.homeDraft) this.homeDraft = { id: null, active: false };
-      if (draftId !== null) {
-        this.aliases.set(draftId, threadId);
-        choices.delete(draftId);
-      }
-      this.save();
+      this.bindThread({ clientId: draft.id, threadId }, active);
     };
   }
   isAutomatic(message) {

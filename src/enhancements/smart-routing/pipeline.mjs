@@ -1,5 +1,5 @@
 import { t } from '../i18n.mjs';
-import { routingThreadId } from './thread-context.mjs';
+import { routingThreadId, submittedIdentity } from './thread-context.mjs';
 import { submission, applySubmission, wrapPreparation } from './submissions.mjs';
 import { preparedRequest, routePrepared } from './route-params.mjs';
 import { AutoRouter, AUTO_MODEL } from './logic.mjs';
@@ -13,7 +13,7 @@ export function routingPipeline(initial, { send, publishRoute, schedule, routing
   const rpcJobs = new Map();
   const turns = turnRoutes(schedule, publishRoute);
   let settings = initial;
-  const router = new AutoRouter(initial, sessionStorage, routingThreadId);
+  const router = new AutoRouter(initial, sessionStorage, routingThreadId, submittedIdentity);
   const classifier = new ModelClassifier(send, routingAdapter?.forHost ? 20000 : 45000, routingAdapter?.forHost);
   const { selectRoute, listModels, fallback } = modelSelection(classifier, routingAdapter, () => settings);
   const view = createView(router, schedule);
