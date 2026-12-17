@@ -44,9 +44,9 @@ pub fn run() {
         let fixture = cfg!(debug_assertions) && args.iter().any(|a| a == "--fixture");
         let prices = Prices::new(
             store.root.clone(),
-            !fixture && store.config.settings["enhancements"]["tokenUsage"] == true,
+            store.config.settings["enhancements"]["tokenUsage"] == true,
         );
-        let pricing = tokio::spawn(prices.clone().run());
+        let pricing = (!fixture).then(|| tokio::spawn(prices.clone().run()));
         let running = gateway::Gateway::start(
             store.root.clone(),
             store.config.clone(),
@@ -71,6 +71,8 @@ pub fn run() {
             std::future::pending::<()>().await;
         }
         running.stop().await;
-        pricing.abort();
+        if let Some(pricing) = pricing {
+            pricing.abort();
+        }
     });
 }

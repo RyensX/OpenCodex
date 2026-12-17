@@ -180,6 +180,6 @@ impl AppState {
             .iter()
             .map(|entry| json!({"time":entry["time"],"message":entry[message]}))
             .collect();
-        json!({"revision":revision,"config":config,"runtimes":runtimes,"summary":{"runningInstances":running.len(),"connectedInstances":connected,"connections":clients,"uptimeSeconds":uptime},"logs":logs,"tokenPricingUpdatedAt":self.prices.snapshot().updated_at})
+        json!({"revision":revision,"config":config,"runtimes":runtimes,"summary":{"runningInstances":running.len(),"connectedInstances":connected,"connections":clients,"uptimeSeconds":uptime},"logs":logs,"tokenPricingUpdatedAt":self.prices.snapshot().map(|s| s.updated_at)})
     }
 }

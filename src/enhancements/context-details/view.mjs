@@ -159,15 +159,29 @@ function bar(rows) {
   return track;
 }
 
-function row([label, tokens, color], total) {
+function row([label, tokens, color], total, amount) {
   const item = element('div', 'oc-context-row');
   const name = element('span', 'oc-context-label');
   const swatch = element('span', 'oc-context-swatch');
   swatch.style.backgroundColor = color;
   name.append(swatch, t(label));
-  item.append(name, element('span', 'oc-context-count', formatTokens(tokens)),
-    element('strong', 'oc-context-rate', percentage(tokens, total)));
+  // 费用行按原始金额计算占比，沿用面板截断到一位小数的规则。
+  const share = percentage(amount ?? tokens, total);
+  const rate = element('span', 'oc-context-rate');
+  rate.append(element('strong', '', amount == null ? share : formatAmount(amount)));
+  // 费用占比紧跟金额，避免与中间列的 Token 数混淆。
+  if (amount != null) rate.append(element('span', 'oc-context-muted', ` (${share})`));
+  item.append(name, element('span', 'oc-context-count', formatTokens(tokens)), rate);
   return item;
+}
+
+const COST_ITEMS = [
+  ['input', '#287abb'], ['cacheRead', '#11877f'],
+  ['cacheWrite', '#b96316'], ['output', '#8855dc']
+];
+
+function formatAmount(value) {
+  return value > 0 && value < 0.0001 ? '<$0.0001' : '$' + value.toFixed(4);
 }
 
 // 仅将标题设为灰色，右侧总计继承面板的主文字颜色。
@@ -176,6 +190,26 @@ function sectionCaption(label, total) {
   heading.append(element('span', 'oc-context-muted', t(label)));
   if (total != null) heading.append(element('strong', '', total));
   return heading;
+}
+
+function costSection(cost) {
+  const section = element('div', 'oc-context-cache');
+  const key = 'enhancements.contextDetails.cost.';
+  const priced = Object.values(cost.tokens).some(Boolean);
+  const total = priced || !cost.missing ? formatAmount(cost.total) : null;
+  section.append(sectionCaption(key + (cost.missing && priced ? 'partial' : 'title'), total));
+  if (total != null) {
+    // 条形图按费用占比分配宽度，明细中间列仍显示对应的 Token 数。
+    const items = COST_ITEMS.filter(([name]) => cost[name] > 0);
+    if (items.length) section.append(bar(items.map(([name, color]) => [name, cost[name], color])));
+    for (const [name, color] of items) {
+      section.append(row([key + name, cost.tokens[name], color], cost.total, cost[name]));
+    }
+  }
+  if (cost.missing) {
+    section.append(element('div', 'oc-context-caption oc-context-muted', t(key + (priced ? 'missing' : 'unavailable'))));
+  }
+  return section;
 }
 
 function contextRows(used, breakdown) {
@@ -228,6 +262,7 @@ function renderContent(panel, usage, history, cache, loading) {
       ...rows.map(item => row(item, cache.input)));
     panel.append(section);
   }
+  if (history?.cost) panel.append(costSection(history.cost));
   const generation = history?.generation;
   // 用会话合计的 Token 和耗时算平均速度，短轮次不会被放大。
   const speed = generation?.durationMs > 0

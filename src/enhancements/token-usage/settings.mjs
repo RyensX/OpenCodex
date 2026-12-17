@@ -28,7 +28,9 @@ export function priceSettings({ row, label, toggle, element, locale, t, invoke, 
   row.insertBefore(refresh, toggle);
   return {
     render(snapshot) {
-      renderPriceTime(snapshot.tokenPricingUpdatedAt);
+      // Token 统计关闭时，宿主没有加载价格表。
+      refresh.hidden = priceStatus.hidden = snapshot.tokenPricingUpdatedAt == null;
+      if (!refresh.hidden) renderPriceTime(snapshot.tokenPricingUpdatedAt);
     }
   };
 }

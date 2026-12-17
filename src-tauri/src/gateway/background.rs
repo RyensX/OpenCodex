@@ -8,7 +8,7 @@ use tokio::sync::watch;
 // 价格与版本提示共用设置广播，桌面端和网页端同步刷新。
 pub(super) async fn sync_enhancements(
     g: Arc<Gateway>,
-    mut prices: watch::Receiver<Arc<PriceSnapshot>>,
+    mut prices: watch::Receiver<Option<Arc<PriceSnapshot>>>,
     mut releases: watch::Receiver<Option<String>>,
     mut stop: watch::Receiver<bool>,
 ) {

@@ -360,6 +360,11 @@ impl History {
         }
     }
 
+    // 每轮只取一种日志来源，避免同一请求在新旧记录中重复计费。
+    pub(super) fn session_calls(&self) -> Vec<RequestUsage> {
+        self.turns.values().flat_map(Turn::usage).cloned().collect()
+    }
+
     pub(super) fn session_input(&self) -> Option<(u64, u64)> {
         // 与实时通知共用会话累计值，缺少累计值的日志按轮汇总已去重的请求。
         if let Some(total) = self.baseline {

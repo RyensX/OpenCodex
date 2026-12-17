@@ -1,15 +1,7 @@
-//! 价格表、24 小时更新和磁盘快照均归 Token 增强所有。
+//! 两个用量视图共享价格表、24 小时更新和磁盘快照。
 use crate::error::{err, Error, Result};
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeMap,
-    path::PathBuf,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::Duration,
-};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{watch, Mutex};
 
 const CATALOG: &str = "https://models.dev/api.json";
@@ -48,9 +40,8 @@ pub struct PriceSnapshot {
 
 pub struct Prices {
     file: PathBuf,
-    current: watch::Sender<Arc<PriceSnapshot>>,
+    current: watch::Sender<Option<Arc<PriceSnapshot>>>,
     last_attempt: Mutex<u64>,
-    enabled: AtomicBool,
 }
 
 fn bundled_rates() -> Table {
@@ -73,11 +64,20 @@ fn merge_standard_rate(rates: &mut Table, key: String, mut cost: Rate) {
 impl Prices {
     pub fn new(root: PathBuf, enabled: bool) -> Arc<Self> {
         let file = root.join("token-usage-prices.json");
+        let snapshot = enabled.then(|| Self::load(&file));
+        Arc::new(Self {
+            file,
+            current: watch::channel(snapshot).0,
+            last_attempt: Mutex::new(0),
+        })
+    }
+
+    fn load(file: &std::path::Path) -> Arc<PriceSnapshot> {
         let mut snapshot = PriceSnapshot {
             updated_at: 0,
             rates: bundled_rates(),
         };
-        if let Some(saved) = std::fs::read(&file)
+        if let Some(saved) = std::fs::read(file)
             .ok()
             .and_then(|data| serde_json::from_slice::<PriceSnapshot>(&data).ok())
         {
@@ -88,24 +88,26 @@ impl Prices {
                 }
             }
         }
-        Arc::new(Self {
-            file,
-            current: watch::channel(Arc::new(snapshot)).0,
-            last_attempt: Mutex::new(0),
-            enabled: AtomicBool::new(enabled),
-        })
+        Arc::new(snapshot)
     }
 
-    pub fn snapshot(&self) -> Arc<PriceSnapshot> {
+    pub fn snapshot(&self) -> Option<Arc<PriceSnapshot>> {
         self.current.borrow().clone()
     }
 
-    pub fn subscribe(&self) -> watch::Receiver<Arc<PriceSnapshot>> {
+    pub fn subscribe(&self) -> watch::Receiver<Option<Arc<PriceSnapshot>>> {
         self.current.subscribe()
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        self.enabled.store(enabled, Ordering::Relaxed);
+        // 开关变化随设置广播，避免额外发送价格事件。关闭时释放价格表。
+        if self.snapshot().is_some() != enabled {
+            let next = enabled.then(|| Self::load(&self.file));
+            self.current.send_if_modified(|value| {
+                *value = next;
+                false
+            });
+        }
     }
 
     pub async fn run(self: Arc<Self>) {
@@ -113,16 +115,20 @@ impl Prices {
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             timer.tick().await;
-            if self.enabled.load(Ordering::Relaxed) {
+            if self.snapshot().is_some() {
                 let _ = self.refresh(false).await;
             }
         }
     }
 
     pub async fn refresh(&self, manual: bool) -> Result<()> {
-        let requested = self.snapshot();
+        let Some(requested) = self.snapshot() else {
+            return Ok(());
+        };
         let mut last_attempt = self.last_attempt.lock().await;
-        let current = self.snapshot();
+        let Some(current) = self.snapshot() else {
+            return Ok(());
+        };
         let now = crate::auth::now();
         if !Arc::ptr_eq(&current, &requested)
             || (!manual
@@ -143,6 +149,10 @@ impl Prices {
             .error_for_status()
             .map_err(err)?;
         let catalog: BTreeMap<String, Provider> = response.json().await.map_err(err)?;
+        // 下载期间关闭或重新启用时，旧任务不再处理这批价格。
+        if !self.snapshot().is_some_and(|s| Arc::ptr_eq(&s, &current)) {
+            return Ok(());
+        }
         let mut rates = bundled_rates();
         let mut downloaded = 0;
         for (provider, values) in catalog {
@@ -172,7 +182,13 @@ impl Prices {
         let pending = self.file.with_extension("tmp");
         tokio::fs::write(&pending, data).await.map_err(err)?;
         tokio::fs::rename(pending, &self.file).await.map_err(err)?;
-        self.current.send_replace(Arc::new(snapshot));
+        self.current.send_if_modified(|value| {
+            if value.as_ref().is_some_and(|s| Arc::ptr_eq(s, &current)) {
+                *value = Some(Arc::new(snapshot));
+                return true;
+            }
+            false
+        });
         Ok(())
     }
 }

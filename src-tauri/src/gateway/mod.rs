@@ -204,7 +204,9 @@ impl Gateway {
         let pending = crate::release::available().filter(|v| opened.as_ref() != Some(v));
         settings["pendingRelease"] = json!(pending);
         if settings["enhancements"]["tokenUsage"] == true {
-            settings["tokenPrices"] = json!(&*self.prices.snapshot());
+            if let Some(prices) = self.prices.snapshot() {
+                settings["tokenPrices"] = json!(&*prices);
+            }
         }
         settings
     }

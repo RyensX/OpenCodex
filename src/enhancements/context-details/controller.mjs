@@ -1,3 +1,4 @@
+import { costBreakdown } from '../shared/token-pricing.mjs';
 import { observeContext } from './events.mjs';
 
 const REFRESH_DELAY = 650;
@@ -5,8 +6,16 @@ const REFRESH_DELAY = 650;
 // 只查询当前浮层关联的线程，合并连续刷新请求。
 export function contextController({ initial, readTokenUsage, schedule, view }) {
   let enabled = initial.enhancements.contextDetails === true;
+  const activePrices = settings => settings.enhancements.tokenUsage === true ? settings.tokenPrices : undefined;
+  let prices = activePrices(initial);
   let started = false, active, timer;
   const liveCache = new Map();
+
+  // 仅在日志或价格变化时重新计费，避免将逐次请求放入视图的渲染键。
+  function updateCost(entry) {
+    if (!entry?.history) return;
+    entry.history.cost = prices && entry.calls?.length ? costBreakdown(entry.calls, prices.rates) : undefined;
+  }
 
   async function refresh(entry) {
     if (entry !== active || !entry.threadId || !readTokenUsage) return;
@@ -17,7 +26,12 @@ export function contextController({ initial, readTokenUsage, schedule, view }) {
     entry.pending = true;
     try {
       const value = await readTokenUsage({ threadId: entry.threadId, contextDetails: true });
-      if (Number.isInteger(value?.compactions)) entry.history = value;
+      if (Number.isInteger(value?.compactions)) {
+        const { calls, ...history } = value;
+        entry.calls = calls;
+        entry.history = history;
+        updateCost(entry);
+      }
     } catch {
       // 日志读取暂不可用时，浮层仍然显示原生窗口用量和实时缓存。
     } finally {
@@ -43,6 +57,12 @@ export function contextController({ initial, readTokenUsage, schedule, view }) {
       if (enabled) view.start();
     },
     update(settings) {
+      const nextPrices = activePrices(settings);
+      if (prices !== nextPrices) {
+        prices = nextPrices;
+        updateCost(active);
+        if (active) schedule();
+      }
       const next = settings.enhancements.contextDetails === true;
       if (enabled === next) return;
       enabled = next;

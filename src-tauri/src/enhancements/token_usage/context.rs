@@ -1,4 +1,4 @@
-use super::rollout::{GenerationUsage, History};
+use super::rollout::{GenerationUsage, History, RequestUsage};
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeMap, io::BufRead, ops::Range};
@@ -17,6 +17,7 @@ pub(super) struct ContextSummary {
     breakdown: Breakdown,
     cache: Option<CacheUsage>,
     generation: Option<GenerationUsage>,
+    calls: Vec<RequestUsage>,
 }
 
 #[derive(Clone, Default)]
@@ -289,6 +290,7 @@ impl ContextHistory {
                 .session_input()
                 .map(|(input, cached)| CacheUsage { input, cached }),
             generation: self.usage.generation(),
+            calls: self.usage.session_calls(),
         }
     }
 }
