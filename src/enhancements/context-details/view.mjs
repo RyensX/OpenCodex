@@ -39,6 +39,7 @@ const CSS = `
     font-variant-numeric: tabular-nums;
   }
   [data-oc-context-panel][data-pinned] { pointer-events: auto; }
+  [data-oc-context-panel] .oc-context-summary,
   [data-oc-context-panel] .oc-context-heading,
   [data-oc-context-panel] .oc-context-total {
     display: flex;
@@ -47,6 +48,7 @@ const CSS = `
     gap: 8px;
   }
   [data-oc-context-panel] .oc-context-heading { margin-block-end: 9px; }
+  [data-oc-context-panel] .oc-context-caption strong { font-size: inherit; }
   [data-oc-context-panel] .oc-context-heading strong { font-size: 13px; }
   [data-oc-context-panel] .oc-context-total strong { font-size: 14px; }
   [data-oc-context-panel] .oc-context-muted,
@@ -168,6 +170,14 @@ function row([label, tokens, color], total) {
   return item;
 }
 
+// 仅将标题设为灰色，右侧总计继承面板的主文字颜色。
+function sectionCaption(label, total) {
+  const heading = element('div', 'oc-context-caption oc-context-summary');
+  heading.append(element('span', 'oc-context-muted', t(label)));
+  if (total != null) heading.append(element('strong', '', total));
+  return heading;
+}
+
 function contextRows(used, breakdown) {
   if (!breakdown) return [];
   const parts = CATEGORIES.map(([id, label, color]) => [label, breakdown[id] ?? 0, color]);
@@ -214,7 +224,7 @@ function renderContent(panel, usage, history, cache, loading) {
     const hit = Math.max(0, Math.min(cache.cached, cache.input));
     const rows = [['enhancements.contextDetails.cache.hit', hit, '#287abb'], ['enhancements.contextDetails.cache.uncached', cache.input - hit, '#b96316']];
     const section = element('div', 'oc-context-cache');
-    section.append(element('div', 'oc-context-caption oc-context-muted', t('enhancements.contextDetails.cache.lastRequest')), bar(rows),
+    section.append(sectionCaption('enhancements.contextDetails.cache.sessionTotal', formatTokens(cache.input)), bar(rows),
       ...rows.map(item => row(item, cache.input)));
     panel.append(section);
   }

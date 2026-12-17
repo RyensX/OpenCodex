@@ -9,9 +9,10 @@ export function observeContext(value, notify) {
       || (item.method === 'item/completed' && item.params?.item?.type === 'contextCompaction');
     if (!refreshEvent || !isUsageId(item.params?.threadId)) return;
     const threadId = item.params.threadId.toLowerCase();
-    const last = item.params.tokenUsage?.last;
-    if (last?.inputTokens > 0 && Number.isFinite(last.cachedInputTokens)) {
-      notify(threadId, { input: last.inputTokens, cached: last.cachedInputTokens });
+    // 宿主已累计整个会话的用量，重复通知直接覆盖。
+    const total = item.params.tokenUsage?.total;
+    if (total?.inputTokens > 0 && Number.isFinite(total.cachedInputTokens)) {
+      notify(threadId, { input: total.inputTokens, cached: total.cachedInputTokens });
     } else notify(threadId);
   });
 }

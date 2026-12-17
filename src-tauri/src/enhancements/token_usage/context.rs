@@ -23,7 +23,6 @@ pub(super) struct ContextSummary {
 struct Window {
     breakdown: Breakdown,
     explicit_base: bool,
-    cache: Option<CacheUsage>,
 }
 
 #[derive(Default)]
@@ -182,15 +181,6 @@ impl Window {
             _ => {}
         }
     }
-
-    fn cache_usage(&mut self, usage: &Value) {
-        if let (Some(input @ 1..), Some(cached)) = (
-            usage["input_tokens"].as_u64(),
-            usage["cached_input_tokens"].as_u64(),
-        ) {
-            self.cache = Some(CacheUsage { input, cached });
-        }
-    }
 }
 
 impl ContextHistory {
@@ -242,12 +232,7 @@ impl ContextHistory {
                     self.window.add("messages", estimated_tokens(text));
                 }
             }
-            Some("token_usage_record") => self.window.cache_usage(&payload["usage"]),
             Some("event_msg") => match payload["type"].as_str() {
-                Some("token_count") => {
-                    self.window
-                        .cache_usage(&payload["info"]["last_token_usage"]);
-                }
                 Some("thread_rolled_back") => {
                     if let Some(turns) = payload["num_turns"].as_u64().filter(|n| *n > 0) {
                         let start = self.turn_starts.len().saturating_sub(turns as usize);
@@ -299,7 +284,10 @@ impl ContextHistory {
         ContextSummary {
             compactions: self.compactions,
             breakdown: self.window.breakdown,
-            cache: self.window.cache,
+            cache: self
+                .usage
+                .session_input()
+                .map(|(input, cached)| CacheUsage { input, cached }),
             generation: self.usage.generation(),
         }
     }

@@ -360,6 +360,18 @@ impl History {
         }
     }
 
+    pub(super) fn session_input(&self) -> Option<(u64, u64)> {
+        // 与实时通知共用会话累计值，缺少累计值的日志按轮汇总已去重的请求。
+        if let Some(total) = self.baseline {
+            return Some((total.input_tokens, total.cached_input_tokens));
+        }
+        self.turns
+            .values()
+            .flat_map(Turn::usage)
+            .map(|r| (r.tokens.input_tokens, r.tokens.cached_input_tokens))
+            .reduce(|(input, cached), (i, c)| (input + i, cached + c))
+    }
+
     pub(super) fn generation(&self) -> Option<GenerationUsage> {
         let mut generation = GenerationUsage::default();
         for id in &self.completed_turns {
