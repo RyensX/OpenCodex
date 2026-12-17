@@ -94,8 +94,10 @@ export function usageController({ initial, readTokenUsage, schedule, view }) {
         const canQuery = readTokenUsage && isUsageId(id);
         if (first && canQuery && !entry.pending) {
           if (entry.next <= now) {
-            if (!batches.has(threadId)) batches.set(threadId, []);
-            batches.get(threadId).push(entry);
+            // 实时用量事件直接标明了该轮所属的会话。
+            const owner = isUsageId(entry.live?.threadId) ? entry.live.threadId : threadId;
+            if (!batches.has(owner)) batches.set(owner, []);
+            batches.get(owner).push(entry);
           } else {
             next = Math.min(next, entry.next);
           }

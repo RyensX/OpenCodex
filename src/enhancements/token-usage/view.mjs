@@ -1,6 +1,6 @@
 import { detailTooltip, detailTooltipCss } from '../shared/detail-tooltip.mjs';
 import { ACTIONS, TURN, USER, replyActions, turnScope } from '../shared/reply-actions.mjs';
-import { currentThreadId } from '../shared/threads.mjs';
+import { currentThreadId, isUsageId } from '../shared/threads.mjs';
 import { t } from './i18n.mjs';
 import { USAGE_LOADING } from './badge.mjs';
 
@@ -10,6 +10,15 @@ const FINAL = '[data-conversation-role="assistant"][data-final-response]:not([da
 const TIMELINE = '[data-app-action-timeline-scroll],.thread-scroll-container,[data-thread-find-target="conversation"]';
 const NEWER_TURNS = 'data-virtualized-turns-below';
 const ALWAYS_VISIBLE = 'data-oc-usage-always-visible';
+const RIGHT_PANEL = '[data-app-shell-tab-panel-controller="right"]';
+
+function replyThreadId(scope, mainThreadId) {
+  const panel = scope.closest(RIGHT_PANEL);
+  if (!panel && !scope.closest('[data-rail-chat-transcript]')) return mainThreadId;
+  // 侧栏与主聊天共用路由。只读取当前面板的输入框，子智能体缺少输入框时按轮次查日志。
+  const id = panel?.querySelector('[data-conversation-id]')?.dataset.conversationId?.replace(/^local:/, '');
+  return isUsageId(id) ? id.toLowerCase() : null;
+}
 
 function findTargets() {
   const targets = new Map();
@@ -173,7 +182,7 @@ export function usageView(schedule) {
         attributes = undefined;
       }
       if (document.visibilityState === 'hidden' || !intersecting.size) return [];
-      const threadId = currentThreadId();
+      const mainThreadId = currentThreadId();
       // 交叉观察覆盖滚动裁切，CSS 检查同时覆盖原生时间栏的 hover 和聚焦显隐。
       const result = [];
       for (const [scope, badge] of badges) {
@@ -182,7 +191,7 @@ export function usageView(schedule) {
         const hide = beside && !painted(anchor);
         const visibility = hide ? 'hidden' : '';
         if (badge.style.visibility !== visibility) badge.style.visibility = visibility;
-        if (!hide && painted(badge)) result.push({ id, badge, threadId });
+        if (!hide && painted(badge)) result.push({ id, badge, threadId: replyThreadId(scope, mainThreadId) });
       }
       return result;
     },
