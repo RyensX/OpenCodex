@@ -185,6 +185,7 @@ pub(super) struct History {
     active: Option<Uuid>,
     recent: Option<Uuid>,
     baseline: Option<Tokens>,
+    window: Option<(u64, u64)>,
     timing: Option<TurnTiming>,
     model: Option<String>,
     provider: Option<String>,
@@ -318,6 +319,13 @@ impl History {
                 }
                 Some("token_count") => {
                     let info = &payload["info"];
+                    // 与原生输入框一致，使用最后一次请求的总量，避免累加重复上下文。
+                    if let (Some(used), Some(limit @ 1..)) = (
+                        info["last_token_usage"]["total_tokens"].as_u64(),
+                        info["model_context_window"].as_u64(),
+                    ) {
+                        self.window = Some((used.min(limit), limit));
+                    }
                     let total =
                         serde_json::from_value::<Tokens>(info["total_token_usage"].clone()).ok();
                     let last =
@@ -619,17 +627,25 @@ impl Rollouts {
         self.indexed_at = Some(Instant::now());
     }
 
-    fn from_file(
-        &mut self,
-        file: &RolloutFile,
-        end: Option<u64>,
-        turns: &mut HashSet<Uuid>,
-        output: &mut UsageReadings,
-        visited: &mut HashSet<Uuid>,
-    ) {
-        let Ok(meta) = fs::metadata(&file.path) else {
-            return;
-        };
+    // 回复用量与窗口用量共用按文件版本缓存的日志，窗口不回溯父线程。
+    pub(super) fn window_usage(&mut self, thread: Uuid) -> Option<Value> {
+        self.index();
+        let file = self
+            .index
+            .iter()
+            .find(|file| !file.compressed && file.thread_id == thread)?
+            .clone();
+        let history = self.history(&file, None)?;
+        Some(serde_json::json!({
+            "running": history.active.is_some(),
+            "window": history.window.map(|(used, limit)| serde_json::json!({
+                "usedTokens": used, "contextWindow": limit
+            }))
+        }))
+    }
+
+    fn history(&mut self, file: &RolloutFile, end: Option<u64>) -> Option<&History> {
+        let meta = fs::metadata(&file.path).ok()?;
         let length = end.unwrap_or(meta.len()).min(meta.len());
         let modified = meta.modified().unwrap_or(file.modified);
         let key = (file.path.clone(), end);
@@ -638,9 +654,7 @@ impl Rollouts {
             .get(&key)
             .is_some_and(|entry| entry.length == length && entry.modified == modified)
         {
-            let Ok(history) = read_history(&file.path, length) else {
-                return;
-            };
+            let history = read_history(&file.path, length).ok()?;
             if self.parsed.len() >= 40 {
                 if let Some(oldest) = self
                     .parsed
@@ -663,19 +677,32 @@ impl Rollouts {
         }
         let parsed = self.parsed.get_mut(&key).unwrap();
         parsed.used = Instant::now();
+        Some(&parsed.history)
+    }
+
+    fn from_file(
+        &mut self,
+        file: &RolloutFile,
+        end: Option<u64>,
+        turns: &mut HashSet<Uuid>,
+        output: &mut UsageReadings,
+        visited: &mut HashSet<Uuid>,
+    ) {
+        let Some(history) = self.history(file, end) else {
+            return;
+        };
         turns.retain(|id| {
-            let Some(turn) = parsed.history.turns.get(id) else {
+            let Some(turn) = history.turns.get(id) else {
                 return true;
             };
             output.calls.insert(*id, turn.usage().to_vec());
-            if let Some(duration) = parsed.history.durations_ms_without_tools.get(id) {
+            if let Some(duration) = history.durations_ms_without_tools.get(id) {
                 output.durations_ms_without_tools.insert(*id, *duration);
             }
             false
         });
         // 分叉文件只包含分叉之后的记录，旧回复按分叉时的字节边界回看父会话。
-        let base = parsed
-            .history
+        let base = history
             .base
             .as_ref()
             .map(|base| (base.thread_id, base.end_byte_offset));
