@@ -2,6 +2,12 @@ import { createI18n } from '../../i18n.mjs';
 
 // 同一语义键对应简体中文和英文文案。
 export const messages = {
+  'enhancements.contextDetails.unassigned': ['已计入 {count} 次未确定轮次的子智能体请求', 'Includes {count} subagent requests without turn attribution'],
+  'enhancements.contextDetails.incomplete': ['用量记录不完整，仅显示已确认的部分', 'Partial usage · Some records are unavailable'],
+  'enhancements.contextDetails.combined': ['会话累计用量', 'Total session usage'],
+  'enhancements.contextDetails.includeSubagents': ['合并子智能体用量和费用', 'Include subagent usage and costs'],
+  'enhancements.contextDetails.primary': ['主线程', 'Main thread'],
+  'enhancements.contextDetails.children': ['子智能体', 'Subagents'],
   'enhancements.contextDetails.title': ["上下文信息详情", "Context details"],
   'enhancements.contextDetails.description': ["悬停或点击输入框旁的上下文图标，查看占用、分项、缓存用量和会话金额（需开启Token统计）", "Hover over or click the context indicator to see usage, categories, and cache statistics. Enable Token usage to see estimated session costs."],
   'enhancements.contextDetails.legend.messages': ["消息", "Messages"],
@@ -19,7 +25,8 @@ export const messages = {
   'enhancements.contextDetails.panel.compactions': ["已压缩 {count} 次", "Compactions: {count}"],
   'enhancements.contextDetails.panel.usedPercent': ["已使用 {rate}", "{rate} used"],
   'enhancements.contextDetails.panel.tokenCount': ["{used} / {capacity} Token", "{used} / {capacity} tokens"],
-  'enhancements.contextDetails.cost.title': ["当前会话预估费用", "Estimated session cost"],
+  'enhancements.contextDetails.cost.titleWithAgents': ['会话预估费用（含子智能体）', 'Estimated session cost (including subagents)'],
+  'enhancements.contextDetails.cost.title': ["会话预估费用", "Estimated session cost"],
   'enhancements.contextDetails.cost.partial': ["已计价小计", "Priced subtotal"],
   'enhancements.contextDetails.cost.missing': ["部分请求缺少价格，仅统计已计价请求", "Some rates are missing. Only priced requests are included."],
   'enhancements.contextDetails.cost.unavailable': ["缺少价格，无法估算费用", "Rates unavailable"],
@@ -28,7 +35,8 @@ export const messages = {
   'enhancements.contextDetails.cost.cacheRead': ["缓存读取", "Cache read"],
   'enhancements.contextDetails.cost.cacheWrite': ["缓存写入", "Cache write"],
   'enhancements.contextDetails.cache.uncached': ["缓存未命中", "Cache misses"],
-  'enhancements.contextDetails.cache.sessionTotal': ["当前会话输入统计", "Session input statistics"],
+  'enhancements.contextDetails.cache.sessionTotalWithAgents': ['会话输入统计（含子智能体）', 'Session input statistics (including subagents)'],
+  'enhancements.contextDetails.cache.sessionTotal': ["会话输入统计", "Session input statistics"],
   'enhancements.contextDetails.speed.unavailable': ["暂无数据", "No data"],
   'enhancements.contextDetails.speed.coverage': ["{speed}（{timed}/{total} 轮）", "{speed} ({timed}/{total} turns)"],
   'enhancements.contextDetails.speed.estimate': ["已扣除工具执行时间，包含等待首 Token 的时间", "Excludes tool execution time and includes time to first token"],

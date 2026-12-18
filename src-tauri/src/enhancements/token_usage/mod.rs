@@ -24,6 +24,8 @@ pub struct UsageQuery {
     context_details: bool,
     #[serde(default)]
     subagent: bool,
+    #[serde(default)]
+    include_subagents: bool,
 }
 
 impl UsageQuery {
@@ -62,9 +64,15 @@ impl UsageSource {
                     .and_then(|id| source.window_usage(id))));
             }
             if query.context_details {
-                return Ok(json!(query.thread_id.and_then(|id| source.context(id))));
+                return Ok(json!(query
+                    .thread_id
+                    .and_then(|id| source.context(id, query.include_subagents))));
             }
-            Ok(json!(source.read(query.thread_id, &query.turn_ids)))
+            Ok(json!(source.read(
+                query.thread_id,
+                &query.turn_ids,
+                query.include_subagents
+            )))
         })
         .await
         .map_err(err)?

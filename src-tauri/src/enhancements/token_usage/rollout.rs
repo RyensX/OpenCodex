@@ -1,5 +1,7 @@
 //! 按实例读取 Codex 的会话日志，缓存解析后的数字及文件版本。
+mod agents;
 use super::context::{ContextHistory, ContextSummary};
+pub(super) use agents::AgentLinks;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -67,6 +69,14 @@ impl Turn {
 
 #[derive(Default, Serialize)]
 pub(super) struct UsageReadings {
+    #[serde(rename = "agentCalls", skip_serializing_if = "HashMap::is_empty")]
+    agent_calls: HashMap<Uuid, Vec<RequestUsage>>,
+    #[serde(rename = "agentThreads", skip_serializing_if = "HashMap::is_empty")]
+    agent_threads: HashMap<Uuid, HashSet<Uuid>>,
+    #[serde(rename = "runningAgents", skip_serializing_if = "HashSet::is_empty")]
+    running_agents: HashSet<Uuid>,
+    #[serde(rename = "missingAgents", skip_serializing_if = "HashSet::is_empty")]
+    missing_agents: HashSet<Uuid>,
     // 保留按轮次索引的调用数组，额外返回有完整计时的轮次耗时。
     #[serde(flatten)]
     calls: HashMap<Uuid, Vec<RequestUsage>>,
@@ -169,7 +179,7 @@ impl TurnTiming {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 struct HistoryBase {
     thread_id: Uuid,
     end_byte_offset: u64,
@@ -177,11 +187,15 @@ struct HistoryBase {
 
 #[derive(Default)]
 pub(super) struct History {
+    pub(super) links: AgentLinks,
+    pub(super) usage_start: u64,
     turns: HashMap<Uuid, Turn>,
     durations_ms_without_tools: HashMap<Uuid, u64>,
     completed_turns: HashSet<Uuid>,
     efforts: HashMap<Uuid, String>,
     base: Option<HistoryBase>,
+    fork_base: Option<HistoryBase>,
+    pub(super) incomplete: bool,
     active: Option<Uuid>,
     recent: Option<Uuid>,
     baseline: Option<Tokens>,
@@ -227,6 +241,12 @@ impl History {
         let payload = &row["payload"];
         match row["type"].as_str() {
             Some("session_meta") => {
+                self.usage_start = payload["subagent_history_start_ordinal"]
+                    .as_u64()
+                    .unwrap_or_default();
+                self.links.thread = payload["id"]
+                    .as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok());
                 self.provider = payload["model_provider"].as_str().map(str::to_owned);
                 self.base = serde_json::from_value(payload["history_base"].clone()).ok();
             }
@@ -256,6 +276,15 @@ impl History {
                 }
             }
             Some("token_usage_record") => {
+                // 子线程继承的其他线程请求不属于本线程。
+                if let (Some(thread), Some(owner)) =
+                    (self.links.thread, payload["thread_id"].as_str())
+                {
+                    if Uuid::parse_str(owner).is_ok_and(|id| id != thread) {
+                        return;
+                    }
+                }
+                self.links.record_parent(payload);
                 let id = turn_id(payload);
                 let tokens = serde_json::from_value::<Tokens>(payload["usage"].clone()).ok();
                 let response = payload["response_id"].as_str();
@@ -287,6 +316,9 @@ impl History {
                 }
             }
             Some("event_msg") => match payload["type"].as_str() {
+                Some("item_completed" | "collab_agent_spawn_end") => {
+                    self.links.record(payload, self.active)
+                }
                 Some("thread_settings_applied") => {
                     // 设置可能在轮次之间生效，按日志顺序只影响后续请求。
                     self.service_tier =
@@ -294,6 +326,7 @@ impl History {
                 }
                 Some("task_started" | "turn_started") => {
                     self.active = turn_id(payload);
+                    self.links.record_parent(payload);
                     self.recent = self.active.or(self.recent);
                     self.timing = self.active.map(|id| TurnTiming::new(id, row));
                 }
@@ -340,6 +373,7 @@ impl History {
                         (turn_id(payload).or(self.active).or(self.recent), delta)
                     {
                         if tokens != Tokens::default() {
+                            self.links.turns.insert(id);
                             self.turns.entry(id).or_default().legacy.push(RequestUsage {
                                 provider: self.provider.clone(),
                                 service_tier: service_tier(&info["last_token_usage"])
@@ -403,7 +437,15 @@ fn read_history(path: &Path, end: u64) -> std::io::Result<History> {
     let mut history = History::default();
     let mut reader = BufReader::new(File::open(path)?.take(end));
     let mut line = Vec::new();
+    let mut ordinal = 0;
     while reader.read_until(b'\n', &mut line)? > 0 {
+        // 继承的历史用于还原窗口，不再次计入本线程的请求与任务关系。
+        let inherited = ordinal < history.usage_start;
+        ordinal += 1;
+        if inherited {
+            line.clear();
+            continue;
+        }
         let head = &line[..line.len().min(512)];
         let has = |marker: &[u8]| head.windows(marker.len()).any(|window| window == marker);
         if has(b"\"response_item\"") {
@@ -430,6 +472,8 @@ fn read_history(path: &Path, end: u64) -> std::io::Result<History> {
             b"\"session_meta\"".as_slice(),
             b"\"turn_context\"",
             b"\"thread_settings_applied\"",
+            b"\"SubAgentActivity\"",
+            b"\"collab_agent_spawn_end\"",
             b"\"token_usage_record\"",
             b"\"token_count\"",
             b"\"task_started\"",
@@ -537,24 +581,37 @@ fn read_context_file(
     let mut history = ContextHistory::default();
     // 续写段和分叉日志只记录新增内容，从引用的字节边界恢复已有窗口。
     if let Some(base) = base {
-        if let Some(parent) = files.iter().find(|candidate| {
-            candidate.segment_id == base.thread_id
-                && !visited.contains(&candidate.path)
-                && (candidate.compressed
-                    || fs::metadata(&candidate.path)
-                        .is_ok_and(|meta| meta.len() >= base.end_byte_offset))
-        }) {
+        let previous = files
+            .iter()
+            .filter(|candidate| {
+                candidate.segment_id == base.thread_id && !visited.contains(&candidate.path)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut restored = false;
+        for parent in previous {
             if let Ok(previous) =
-                read_context_file(files, parent, Some(base.end_byte_offset), visited)
+                read_context_file(files, &parent, Some(base.end_byte_offset), visited)
             {
                 history = previous;
                 if parent.thread_id != file.thread_id {
+                    // 分叉继承窗口，旧回复需按原段边界单独查找，不能并入新会话费用。
+                    let incomplete = history.usage.incomplete;
                     history.begin_fork();
+                    history.usage.incomplete = incomplete;
+                    history.usage.fork_base = Some(base);
                 }
+                restored = true;
+                break;
             }
         }
+        if !restored {
+            history.usage.incomplete = true;
+        }
     }
-    history.record(&first);
+    history.record(&first, 0);
+    // 续写前段已按解压后的偏移读入，后续仅需回溯真正的分叉边界。
+    history.usage.base = None;
     history.read(&mut reader)?;
     if end.is_some() && reader.get_ref().limit() != 0 {
         return Err(std::io::Error::new(
@@ -575,8 +632,10 @@ struct ContextSnapshot {
 pub(super) struct Rollouts {
     home: PathBuf,
     index: Vec<RolloutFile>,
+    latest: HashMap<Uuid, usize>,
+    agents: agents::AgentCache,
     indexed_at: Option<Instant>,
-    parsed: HashMap<(PathBuf, Option<u64>), Parsed>,
+    parsed: HashMap<(PathBuf, Option<u64>, bool), Parsed>,
     context: Option<ContextSnapshot>,
 }
 
@@ -585,28 +644,40 @@ impl Rollouts {
         Self {
             home,
             index: Vec::new(),
+            latest: HashMap::new(),
+            agents: Default::default(),
             indexed_at: None,
             parsed: HashMap::new(),
             context: None,
         }
     }
 
-    pub(super) fn context(&mut self, thread: Uuid) -> Option<ContextSummary> {
+    pub(super) fn context(
+        &mut self,
+        thread: Uuid,
+        include_subagents: bool,
+    ) -> Option<ContextSummary> {
+        // 主日志未变化时子线程仍可能继续运行，只缓存主线程快照。
+        let mut summary = self.context_snapshot(thread)?;
+        if include_subagents {
+            let agents = self.agent_calls(std::mem::take(&mut summary.links), None);
+            summary.agent_threads = agents.threads.into_values().flatten().collect();
+            summary.agent_calls = agents.calls.into_values().flatten().collect();
+            summary.running_agents = !agents.running.is_empty();
+            summary.missing_agents |= !agents.missing.is_empty();
+            summary.unassigned = agents.unassigned.len();
+            summary.agent_calls.extend(agents.unassigned);
+        }
+        Some(summary)
+    }
+
+    fn latest_file(&self, thread: Uuid) -> Option<&RolloutFile> {
+        self.latest.get(&thread).map(|&i| &self.index[i])
+    }
+
+    fn context_snapshot(&mut self, thread: Uuid) -> Option<ContextSummary> {
         self.index();
-        let file = self
-            .index
-            .iter()
-            .filter(|file| file.thread_id == thread)
-            .max_by_key(|file| {
-                // 归档写入时间会更新。按文件名里的原始时间选择会话的最新续写段。
-                let started_at = file
-                    .path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .and_then(|name| name.strip_prefix("rollout-"))
-                    .and_then(|name| name.get(..20));
-                (started_at, !file.compressed, file.modified)
-            })?;
+        let file = self.latest_file(thread)?;
         let meta = fs::metadata(&file.path).ok()?;
         let length = meta.len();
         let modified = meta.modified().unwrap_or(file.modified);
@@ -619,6 +690,10 @@ impl Rollouts {
         let end = (!file.compressed).then_some(length);
         let history = read_context_file(&self.index, file, end, &mut HashSet::new()).ok()?;
         let summary = history.summary();
+        // 缺失的前段可能稍后恢复，不能让未变化的末段锁住残缺快照。
+        if summary.missing_agents {
+            return Some(summary);
+        }
         self.context = Some(ContextSnapshot {
             path: file.path.clone(),
             length,
@@ -641,6 +716,23 @@ impl Rollouts {
         }
         self.index
             .sort_by_key(|file| std::cmp::Reverse(file.modified));
+        // 一次建表，避免每次核对子线程版本都扫描整个实例的会话目录。
+        self.latest.clear();
+        let version = |i: usize| {
+            let file = &self.index[i];
+            let started = file
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.get(..28));
+            (started, !file.compressed, file.modified)
+        };
+        for (i, file) in self.index.iter().enumerate() {
+            let latest = self.latest.entry(file.thread_id).or_insert(i);
+            if version(i) > version(*latest) {
+                *latest = i;
+            }
+        }
         self.indexed_at = Some(Instant::now());
     }
 
@@ -652,7 +744,7 @@ impl Rollouts {
             .iter()
             .find(|file| !file.compressed && file.thread_id == thread)?
             .clone();
-        let history = self.history(&file, None)?;
+        let history = self.usage_history(&file, None, false)?;
         Some(serde_json::json!({
             "running": history.active.is_some(),
             "window": history.window.map(|(used, limit)| serde_json::json!({
@@ -661,17 +753,32 @@ impl Rollouts {
         }))
     }
 
-    fn history(&mut self, file: &RolloutFile, end: Option<u64>) -> Option<&History> {
+    fn usage_history(
+        &mut self,
+        file: &RolloutFile,
+        end: Option<u64>,
+        merge: bool,
+    ) -> Option<&History> {
         let meta = fs::metadata(&file.path).ok()?;
-        let length = end.unwrap_or(meta.len()).min(meta.len());
+        let length = meta.len();
         let modified = meta.modified().unwrap_or(file.modified);
-        let key = (file.path.clone(), end);
-        if !self
-            .parsed
-            .get(&key)
-            .is_some_and(|entry| entry.length == length && entry.modified == modified)
-        {
-            let history = read_history(&file.path, length).ok()?;
+        // 合并查询与详情共用续写链解析，分段快照和单文件缓存分开保存。
+        if !file.compressed && end.is_some_and(|offset| offset > length) {
+            return None;
+        }
+        let restore = file.compressed || (merge && file.segment_id != file.thread_id);
+        let key = (file.path.clone(), end, restore);
+        if !self.parsed.get(&key).is_some_and(|entry| {
+            !entry.history.incomplete && entry.length == length && entry.modified == modified
+        }) {
+            let history = if restore {
+                let boundary = end.or_else(|| (!file.compressed).then_some(length));
+                read_context_file(&self.index, file, boundary, &mut HashSet::new())
+                    .ok()?
+                    .usage
+            } else {
+                read_history(&file.path, end.unwrap_or(length)).ok()?
+            };
             if self.parsed.len() >= 40 {
                 if let Some(oldest) = self
                     .parsed
@@ -704,14 +811,29 @@ impl Rollouts {
         turns: &mut HashSet<Uuid>,
         output: &mut UsageReadings,
         visited: &mut HashSet<Uuid>,
+        include_subagents: bool,
     ) {
-        let Some(history) = self.history(file, end) else {
+        let Some(history) = self.usage_history(file, end, include_subagents) else {
+            if end.is_some() {
+                output.missing_agents.extend(turns.iter().copied());
+            }
             return;
         };
+        if history.incomplete {
+            output.missing_agents.extend(turns.iter().copied());
+        }
+        // 关闭合并时仍需识别本轮是否有子线程，以决定是否展示统计范围。
+        let links = history.links.clone();
+        // 当前线程可能只负责调度；有启动记录的轮次仍需查询后代用量。
+        let mut matched = HashSet::new();
         turns.retain(|id| {
             let Some(turn) = history.turns.get(id) else {
+                if include_subagents && history.links.turns.contains(id) {
+                    matched.insert(*id);
+                }
                 return true;
             };
+            matched.insert(*id);
             output.calls.insert(*id, turn.usage().to_vec());
             if let Some(duration) = history.durations_ms_without_tools.get(id) {
                 output.durations_ms_without_tools.insert(*id, *duration);
@@ -720,39 +842,64 @@ impl Rollouts {
         });
         // 分叉文件只包含分叉之后的记录，旧回复按分叉时的字节边界回看父会话。
         let base = history
-            .base
-            .as_ref()
+            .fork_base
+            .or(history.base)
             .map(|base| (base.thread_id, base.end_byte_offset));
+        let agents = self.agent_calls(links, Some(&matched));
+        output.agent_threads.extend(agents.threads);
+        if include_subagents {
+            turns.retain(|id| !agents.calls.contains_key(id));
+            output.agent_calls.extend(agents.calls);
+            output.running_agents.extend(agents.running);
+            output.missing_agents.extend(agents.missing);
+        }
         if let Some((parent, offset)) =
             base.filter(|(parent, _)| !turns.is_empty() && visited.insert(*parent))
         {
             if let Some(file) = self
                 .index
                 .iter()
-                .find(|file| !file.compressed && file.thread_id == parent)
+                .find(|file| file.segment_id == parent)
                 .cloned()
             {
-                self.from_file(&file, Some(offset), turns, output, visited);
+                self.from_file(
+                    &file,
+                    Some(offset),
+                    turns,
+                    output,
+                    visited,
+                    include_subagents,
+                );
+            } else {
+                output.missing_agents.extend(turns.iter().copied());
             }
         }
     }
 
-    pub(super) fn read(&mut self, thread: Option<Uuid>, turns: &[Uuid]) -> UsageReadings {
+    pub(super) fn read(
+        &mut self,
+        thread: Option<Uuid>,
+        turns: &[Uuid],
+        include_subagents: bool,
+    ) -> UsageReadings {
         self.index();
         let mut turns: HashSet<_> = turns.iter().copied().collect();
         let mut output = UsageReadings::default();
         // 已知会话时只查该会话及祖先。缺少会话 ID 的时间线按轮次从最近日志查起。
-        let files: Vec<_> = self
-            .index
-            .iter()
-            .filter(|file| !file.compressed && thread.is_none_or(|id| file.thread_id == id))
-            .cloned()
-            .collect();
+        let files: Vec<_> = if let Some(id) = thread.filter(|_| include_subagents) {
+            self.latest_file(id).cloned().into_iter().collect()
+        } else {
+            self.index
+                .iter()
+                .filter(|file| !file.compressed && thread.is_none_or(|id| file.thread_id == id))
+                .cloned()
+                .collect()
+        };
         for file in files {
             if turns.is_empty() {
                 break;
             }
-            if thread.is_none() && !self.parsed.contains_key(&(file.path.clone(), None)) {
+            if thread.is_none() && !self.parsed.contains_key(&(file.path.clone(), None, false)) {
                 // 没有会话 ID 时先匹配轮次字符串，再解析可能对应的文件。
                 let Ok(data) = fs::read(&file.path) else {
                     continue;
@@ -765,9 +912,19 @@ impl Rollouts {
                     continue;
                 }
             }
-            let mut visited = HashSet::from([file.thread_id]);
-            self.from_file(&file, None, &mut turns, &mut output, &mut visited);
+            let mut visited = HashSet::from([file.segment_id]);
+            self.from_file(
+                &file,
+                None,
+                &mut turns,
+                &mut output,
+                &mut visited,
+                include_subagents,
+            );
         }
         output
     }
 }
+
+#[cfg(test)]
+mod tests;

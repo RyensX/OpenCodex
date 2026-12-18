@@ -1,4 +1,4 @@
-use super::rollout::{GenerationUsage, History, RequestUsage};
+use super::rollout::{AgentLinks, GenerationUsage, History, RequestUsage};
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeMap, io::BufRead, ops::Range};
@@ -18,6 +18,21 @@ pub(super) struct ContextSummary {
     cache: Option<CacheUsage>,
     generation: Option<GenerationUsage>,
     calls: Vec<RequestUsage>,
+    #[serde(skip)]
+    pub(super) links: AgentLinks,
+    #[serde(rename = "agentCalls", skip_serializing_if = "Vec::is_empty")]
+    pub(super) agent_calls: Vec<RequestUsage>,
+    #[serde(
+        rename = "agentThreads",
+        skip_serializing_if = "std::collections::HashSet::is_empty"
+    )]
+    pub(super) agent_threads: std::collections::HashSet<uuid::Uuid>,
+    #[serde(rename = "runningAgents", skip_serializing_if = "std::ops::Not::not")]
+    pub(super) running_agents: bool,
+    #[serde(rename = "missingAgents", skip_serializing_if = "std::ops::Not::not")]
+    pub(super) missing_agents: bool,
+    #[serde(rename = "unassignedRequests")]
+    pub(super) unassigned: usize,
 }
 
 #[derive(Clone, Default)]
@@ -32,7 +47,7 @@ pub(super) struct ContextHistory {
     compactions: u64,
     window: Window,
     turn_starts: Vec<Window>,
-    usage: History,
+    pub(super) usage: History,
 }
 
 fn estimated_tokens(text: &str) -> u64 {
@@ -209,8 +224,11 @@ impl ContextHistory {
         }
     }
 
-    pub(super) fn record(&mut self, row: &Value) {
-        self.usage.record(row);
+    pub(super) fn record(&mut self, row: &Value, ordinal: u64) {
+        // 历史消息仍占据窗口，计费从子线程自己的起始记录开始。
+        if ordinal == 0 || ordinal >= self.usage.usage_start {
+            self.usage.record(row);
+        }
         let payload = &row["payload"];
         match row["type"].as_str() {
             Some("session_meta") => {
@@ -251,12 +269,16 @@ impl ContextHistory {
 
     pub(super) fn read(&mut self, mut reader: impl BufRead) -> std::io::Result<()> {
         let mut line = Vec::new();
+        let mut ordinal = 0;
         while reader.read_until(b'\n', &mut line)? > 0 {
+            ordinal += 1;
             let prefix = &line[..line.len().min(512)];
             if [
                 b"\"response_item\"".as_slice(),
                 b"\"turn_context\"",
                 b"\"compacted\"",
+                b"\"SubAgentActivity\"",
+                b"\"collab_agent_spawn_end\"",
                 b"\"token_usage_record\"",
                 b"\"token_count\"",
                 b"\"thread_rolled_back\"",
@@ -270,7 +292,7 @@ impl ContextHistory {
             .any(|key| prefix.windows(key.len()).any(|window| window == *key))
             {
                 if let Ok(row) = serde_json::from_slice(&line) {
-                    self.record(&row);
+                    self.record(&row, ordinal);
                 }
             }
             line.clear();
@@ -291,6 +313,12 @@ impl ContextHistory {
                 .map(|(input, cached)| CacheUsage { input, cached }),
             generation: self.usage.generation(),
             calls: self.usage.session_calls(),
+            links: self.usage.links,
+            agent_calls: Vec::new(),
+            agent_threads: Default::default(),
+            running_agents: false,
+            missing_agents: self.usage.incomplete,
+            unassigned: 0,
         }
     }
 }

@@ -58,10 +58,11 @@ export function formatTokenSpeed(output, durationMsWithoutTools) {
   if (durationMsWithoutTools > 0) return (output * 1000 / durationMsWithoutTools).toFixed(1) + ' tok/s';
 }
 
-export function usageDetailRows(value, cost, speed) {
+export function usageDetailRows(value, cost, speed, agents, includeSubagents) {
   const detailCount = detailCounts[locale()];
   const { input, output, cached, cacheWrite, models, efforts, modelSteps } = value;
   const [primaryModel, ...otherModels] = models?.length ? models : [t('enhancements.tokenUsage.tooltip.unavailable')];
+  const scope = includeSubagents ? 'withAgents' : 'currentOnly';
   const rows = [
     [t('enhancements.tokenUsage.tooltip.model'), primaryModel],
     ...otherModels.map(model => ['', model]),
@@ -72,6 +73,9 @@ export function usageDetailRows(value, cost, speed) {
     [t('enhancements.tokenUsage.tooltip.cacheHit'), t('enhancements.tokenUsage.tooltip.cacheHitCount', { count: detailCount.format(cached), rate: formatCacheHitRate(value) })],
     [t('enhancements.tokenUsage.tooltip.uncached'), detailCount.format(Math.max(0, input - cached))]
   ];
+  if (includeSubagents !== undefined) {
+    rows.unshift([t('enhancements.tokenUsage.tooltip.scope'), t('enhancements.tokenUsage.tooltip.' + scope)]);
+  }
   if (cacheWrite > 0) rows.push([t('enhancements.tokenUsage.tooltip.cacheWrites'), detailCount.format(cacheWrite)]);
   if (value.tiers?.length) {
     const labels = value.tiers.map(tier => tier
@@ -91,6 +95,12 @@ export function usageDetailRows(value, cost, speed) {
     rows.push([t('enhancements.tokenUsage.tooltip.estimatedCost'), t('enhancements.tokenUsage.tooltip.costBreakdown', { total, details: parts.join(' ') })]);
   } else {
     rows.push([t('enhancements.tokenUsage.tooltip.estimatedCost'), total]);
+  }
+  if (agents) {
+    for (const key of ['primary', 'children']) {
+      const part = agents[key];
+      rows.push([t('enhancements.tokenUsage.' + key), detailCount.format(part.total) + ' Token · ' + formatCost(part.cost)]);
+    }
   }
   if (speed) rows.push([t('enhancements.tokenUsage.tooltip.speed'), t('enhancements.tokenUsage.tooltip.adjustedSpeed', { speed })]);
   return rows;

@@ -166,11 +166,11 @@ function row([label, tokens, color], total, amount) {
   swatch.style.backgroundColor = color;
   name.append(swatch, t(label));
   // 费用行按原始金额计算占比，沿用面板截断到一位小数的规则。
-  const share = percentage(amount ?? tokens, total);
+  const share = total == null ? null : percentage(amount ?? tokens, total);
   const rate = element('span', 'oc-context-rate');
-  rate.append(element('strong', '', amount == null ? share : formatAmount(amount)));
+  rate.append(element('strong', '', amount == null ? (share ?? '—') : formatAmount(amount)));
   // 费用占比紧跟金额，避免与中间列的 Token 数混淆。
-  if (amount != null) rate.append(element('span', 'oc-context-muted', ` (${share})`));
+  if (amount != null && share != null) rate.append(element('span', 'oc-context-muted', ` (${share})`));
   item.append(name, element('span', 'oc-context-count', formatTokens(tokens)), rate);
   return item;
 }
@@ -192,12 +192,14 @@ function sectionCaption(label, total) {
   return heading;
 }
 
-function costSection(cost) {
+function costSection(cost, includeSubagents) {
   const section = element('div', 'oc-context-cache');
   const key = 'enhancements.contextDetails.cost.';
   const priced = Object.values(cost.tokens).some(Boolean);
   const total = priced || !cost.missing ? formatAmount(cost.total) : null;
-  section.append(sectionCaption(key + (cost.missing && priced ? 'partial' : 'title'), total));
+  // 缺价时保留小计标题，避免把部分费用显示为会话总价。
+  const title = includeSubagents ? 'titleWithAgents' : 'title';
+  section.append(sectionCaption(key + (cost.missing && priced ? 'partial' : title), total));
   if (total != null) {
     // 条形图按费用占比分配宽度，明细中间列仍显示对应的 Token 数。
     const items = COST_ITEMS.filter(([name]) => cost[name] > 0);
@@ -229,7 +231,7 @@ function contextRows(used, breakdown) {
   return rows;
 }
 
-function renderContent(panel, usage, history, cache, loading) {
+function renderContent(panel, usage, history, cache, loading, includeSubagents) {
   const capacity = usage.contextWindow, used = Math.max(0, Math.min(usage.usedTokens, capacity));
   const details = contextRows(used, history?.breakdown);
   const remaining = ['enhancements.contextDetails.legend.remaining', capacity - used, remainingColor];
@@ -254,15 +256,36 @@ function renderContent(panel, usage, history, cache, loading) {
   for (const item of usageRows) {
     if (percentageTenths(item[1], capacity) > 0) panel.append(row(item, capacity));
   }
+  // 累计用量独立展示，窗口容量与分项始终来自当前线程。
+  if (history?.missingAgents) panel.append(sectionCaption('enhancements.contextDetails.incomplete'));
+  const agents = history?.agents;
+  if (agents) {
+    const section = element('div', 'oc-context-cache');
+    const rows = [
+      ['enhancements.contextDetails.primary', agents.primary.total, '#287abb', agents.primary.cost],
+      ['enhancements.contextDetails.children', agents.children.total, '#11877f', agents.children.cost]
+    ];
+    // 条形图按 Token 分段；右侧只在费用完整且非零时显示费用占比。
+    const costTotal = history.cost && !history.cost.missing && history.cost.total > 0 ? history.cost.total : null;
+    section.append(sectionCaption('enhancements.contextDetails.combined', formatTokens(agents.total)), bar(rows),
+      ...rows.map(item => row(item, costTotal, item[3])));
+    if (history.unassignedRequests) {
+      section.append(element('div', 'oc-context-muted', t('enhancements.contextDetails.unassigned', { count: history.unassignedRequests })));
+    }
+    panel.append(section);
+  }
+  // 按实际子线程判断，已创建但尚未上报用量的子线程也计入范围。
+  const showAgentScope = includeSubagents && history?.agentThreads?.length > 0;
   if (cache?.input > 0) {
     const hit = Math.max(0, Math.min(cache.cached, cache.input));
     const rows = [['enhancements.contextDetails.cache.hit', hit, '#287abb'], ['enhancements.contextDetails.cache.uncached', cache.input - hit, '#b96316']];
     const section = element('div', 'oc-context-cache');
-    section.append(sectionCaption('enhancements.contextDetails.cache.sessionTotal', formatTokens(cache.input)), bar(rows),
+    const title = showAgentScope ? 'sessionTotalWithAgents' : 'sessionTotal';
+    section.append(sectionCaption('enhancements.contextDetails.cache.' + title, formatTokens(cache.input)), bar(rows),
       ...rows.map(item => row(item, cache.input)));
     panel.append(section);
   }
-  if (history?.cost) panel.append(costSection(history.cost));
+  if (history?.cost) panel.append(costSection(history.cost, showAgentScope));
   const generation = history?.generation;
   // 用会话合计的 Token 和耗时算平均速度，短轮次不会被放大。
   const speed = generation?.durationMs > 0
@@ -436,7 +459,7 @@ export function contextDetailsView(schedule) {
       const anchor = pinned ?? hovered ?? focused;
       return anchor && contextOf(anchor);
     },
-    render({ anchor, usage }, history, cache, loading) {
+    render({ anchor, usage }, history, cache, loading, includeSubagents) {
       if (panelAnchor !== anchor) {
         hide();
         panel = element('div');
@@ -452,9 +475,9 @@ export function contextDetailsView(schedule) {
       panel.setAttribute('role', fixed ? 'region' : 'tooltip');
       panel.lang = locale();
       panel.setAttribute('aria-label', t(TITLE));
-      const key = JSON.stringify([locale(), usage.usedTokens, usage.contextWindow, history, cache, loading]);
+      const key = JSON.stringify([locale(), usage.usedTokens, usage.contextWindow, history, cache, loading, includeSubagents]);
       if (key !== rendered) {
-        renderContent(panel, usage, history, cache, loading);
+        renderContent(panel, usage, history, cache, loading, includeSubagents);
         rendered = key;
       }
       position(anchor);

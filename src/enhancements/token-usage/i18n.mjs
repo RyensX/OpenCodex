@@ -2,6 +2,10 @@ import { createI18n } from '../../i18n.mjs';
 
 // 同一语义键对应简体中文和英文文案。
 export const messages = {
+  'enhancements.tokenUsage.incomplete': ['用量记录不完整，仅显示已确认的部分', 'Partial usage · Some records are unavailable'],
+  'enhancements.tokenUsage.includeSubagents': ['合并子智能体用量和费用', 'Include subagent usage and costs'],
+  'enhancements.tokenUsage.primary': ['主线程', 'Main thread'],
+  'enhancements.tokenUsage.children': ['子智能体', 'Subagents'],
   'enhancements.tokenUsage.title': ["Token统计", "Token usage"],
   'enhancements.tokenUsage.description': ["显示每轮回复的 Token、缓存命中率和 API 估算费用", "Show tokens, cache hit rate, and estimated API cost for each reply."],
   'enhancements.tokenUsage.prices.updatedAt': ["价格更新于 {date}", "Prices updated {date}"],
@@ -36,6 +40,9 @@ export const messages = {
   'enhancements.tokenUsage.tooltip.speed': ["输出速度", "Output speed"],
   'enhancements.tokenUsage.tooltip.adjustedSpeed': ["{speed}（已扣除工具等待时间）", "{speed} (excludes tool wait time)"],
   'enhancements.tokenUsage.errors.readFailed': ["无法读取 Token 用量", "Could not read token usage"],
+  'enhancements.tokenUsage.tooltip.scope': ['统计范围', 'Scope'],
+  'enhancements.tokenUsage.tooltip.currentOnly': ['仅当前会话', 'Current session only'],
+  'enhancements.tokenUsage.tooltip.withAgents': ['含子智能体会话', 'Including subagent sessions'],
   'enhancements.tokenUsage.tooltip.model': ["模型", "Model"],
   'enhancements.tokenUsage.tooltip.reasoningEffort': ["推理强度", "Reasoning effort"],
 };

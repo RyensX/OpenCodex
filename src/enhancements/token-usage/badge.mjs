@@ -10,7 +10,8 @@ export const USAGE_LOADING = 'enhancements.tokenUsage.badge.loading';
 // 标签和浮层共用同一份用量及速度，悬停时才构造明细。
 export function renderBadge(view, badge, entry, cost, canQuery) {
   const value = entry.calls ? totals(entry.calls) : entry.live;
-  const speed = value && formatTokenSpeed(value.output, entry.durationMsWithoutTools);
+  // 子线程并行生成，速度只使用与当前线程计时对应的输出。
+  const speed = value && formatTokenSpeed(entry.agents?.primary.output ?? value.output, entry.durationMsWithoutTools);
   const text = value
     ? [
       t('enhancements.tokenUsage.badge.input', { count: formatTokens(value.input) }),
@@ -19,8 +20,14 @@ export function renderBadge(view, badge, entry, cost, canQuery) {
       formatCost(cost?.total)
     ].join('  ')
     : t(canQuery && (entry.next < Infinity || entry.pending) ? USAGE_LOADING : 'enhancements.tokenUsage.badge.empty');
-  const display = '  ' + text + (speed ? '  ' + speed : '');
+  const display = '  ' + (entry.missingAgents ? '≈ ' : '') + text + (speed ? '  ' + speed : '');
   if (badge.textContent !== display) badge.textContent = display;
   badge.lang = locale();
-  if (value && view.isHovered(badge)) return usageDetailRows(value, cost, speed);
+  if (value && view.isHovered(badge)) {
+    // 仅有子线程的轮次需要解释合并范围，关闭合并时保留“仅当前会话”。
+    const scope = entry.threads?.length ? entry.includeSubagents : undefined;
+    const rows = usageDetailRows(value, cost, speed, entry.agents, scope);
+    if (entry.missingAgents) rows.push(['', t('enhancements.tokenUsage.incomplete')]);
+    return rows;
+  }
 }
