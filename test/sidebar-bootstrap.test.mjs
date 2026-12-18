@@ -28,6 +28,8 @@ async function environment(entry) {
   const noop = ()=>{};
   const page = vm.createContext({
     innerHeight:800,URL,crypto,queueMicrotask,setTimeout,clearTimeout,requestAnimationFrame:noop,
+    // 模拟桌面宽屏，供移动端设置初始化和订阅媒体查询变化。
+    matchMedia:()=>({matches:false,addEventListener:noop,removeEventListener:noop}),
     location:new URL('http://localhost/'),sessionStorage:{getItem:()=>null,setItem:noop},
     Element:class {},DocumentFragment:class {},MutationObserver:class {observe(){} disconnect(){}},
     addEventListener:noop,removeEventListener:noop,postMessage:m=>messages.push(structuredClone(m)),
