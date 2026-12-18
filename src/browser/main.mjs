@@ -1,4 +1,5 @@
 import './compatibility.mjs';
+import { syncSharedDrafts } from '../bridge/shared-drafts.mjs';
 import { t } from './i18n.mjs';
 import { webFeatures } from '../enhancements/web.mjs';
 import { enhancements } from '../enhancements/runtime.mjs';
@@ -72,6 +73,8 @@ const { ipc, emit, dispatch } = events;
 const session = recovery(emit, transport.connect),
   windows = windowActions(() => transport.id, emit);
 const removeAuthMenu = installAuthMenu();
+// 草稿跟随页面生命周期，短暂断线后继续复用原有订阅。
+const stopDraftSync = syncSharedDrafts();
 const ports = createPorts({
   next,
   effects,
@@ -122,6 +125,7 @@ globalThis.__ocRequire = (name) => {
   };
 };
 window.addEventListener('beforeunload', () => {
+  stopDraftSync();
   removeAuthMenu();
   window.removeEventListener('offline', transport.interrupt);
   session.dispose();

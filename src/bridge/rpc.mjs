@@ -1,4 +1,5 @@
 import { adaptServices } from './services.mjs';
+import { syncSharedDrafts } from './shared-drafts.mjs';
 
 // 本函数在本机主世界执行，只复用官方 RPC 实现，不访问主进程私有闭包。
 export function discoverRpc(objects) {
@@ -256,6 +257,21 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
   };
   // 先登记可卸载的运行时，挂载中途失败时可以恢复已经替换的方法。
   globalThis.__ocRpc = runtime;
+  // 仅在旧草稿被重新写入时借用宿主服务，不持有任何网页的 RPC 引用。
+  async function restoreDrafts(key, entries) {
+    const root = new Stub(mainReference.dup());
+    let services;
+    try {
+      services = await root.services;
+      if (running) await services.applicationState.updatePersistedAtom(key, undefined, { entries });
+    } catch (error) {
+      console.warn('[OpenCodex] 同步共享草稿失败', error);
+    } finally {
+      services?.[Symbol.dispose]?.();
+      root[Symbol.dispose]();
+    }
+  }
+  if (globalThis.document) restores.push(syncSharedDrafts(restoreDrafts));
   for (const [name, methods] of Object.entries(notifications)) {
     const service = local.services[name];
     if (!service) continue;

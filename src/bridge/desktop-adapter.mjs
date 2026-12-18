@@ -51,7 +51,7 @@ function asStore(scope, orderKey) {
     if (!(value instanceof Map)) continue;
     const families = [...value.values()].filter(family => family instanceof Map);
     if (families.some(family => familySignal(family.get(orderKey), orderKey)))
-      return { bindings, families, queryClient };
+      return { bindings, families, queryClient, familyBindings: value };
   }
 }
 
@@ -82,6 +82,22 @@ export function familySignal(record, key) {
     fields(signal).some(value => typeof value?.get === 'function' &&
       typeof value.set === 'function' && typeof value.subscribe === 'function')
   );
+}
+
+// 新聊天和面板的状态按需创建，每次从现有作用域读取，避免初始化未打开的面板。
+export function draftSignals(store, key) {
+  const signals = [];
+  for (const family of store.familyBindings.values()) {
+    if (!(family instanceof Map)) continue;
+    const record = family.get(key);
+    if (!record) continue;
+    const source = familySignal(record, key) ?? record;
+    for (const signal of fields(source)) {
+      if (typeof signal?.get === 'function' && typeof signal.set === 'function' &&
+          typeof signal.subscribe === 'function') signals.push(signal);
+    }
+  }
+  return signals;
 }
 
 export function* boundValues(store, keys) {
