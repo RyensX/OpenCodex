@@ -7,7 +7,8 @@ import { mobileLinks } from './links.mjs';
 export default function mobileOptimization({ settings: initial }) {
   const enabled = initial.enhancements.mobileOptimization;
   const settings = mobileSettings(enabled);
-  const features = [mobileKeyboard(enabled), mobileLinks(enabled), mobileSidebar(enabled), settings];
+  const sidebar = mobileSidebar(enabled);
+  const features = [mobileKeyboard(enabled), mobileLinks(enabled), sidebar, settings];
   return {
     render: settings.render,
     start() {
@@ -16,6 +17,8 @@ export default function mobileOptimization({ settings: initial }) {
     update(value) {
       for (const feature of features) feature.update(value.enhancements.mobileOptimization);
     },
+    observe: sidebar.observe,
+    outgoing: sidebar.observe,
     dispose() {
       for (const feature of features) feature.dispose();
     }
