@@ -2,6 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <!-- 主窗口仅运行本地脚本，统计页面使用独立的沙箱。 -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:">
   <title>OpenCodex</title><link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -66,6 +68,17 @@
         </div>
         <div class="panel-footer"><button class="button primary"><span data-icon="save"></span><span data-i18n="launcher.settings.save"></span></button></div>
       </form>
+      <div class="list-heading"><h2 data-i18n="enhancements.usageStatistics.section"></h2></div>
+      <div class="feature-list">
+        <div class="feature-row">
+          <span class="feature-icon" data-icon="shield"></span>
+          <label class="feature-copy" for="feature-usageStatistics">
+            <strong data-i18n="enhancements.usageStatistics.title"></strong>
+            <span data-i18n="enhancements.usageStatistics.description"></span>
+          </label>
+          <input class="switch" type="checkbox" role="switch" id="feature-usageStatistics">
+        </div>
+      </div>
       <div class="list-heading"><h2 data-i18n="launcher.settings.about"></h2></div>
       <div class="panel about">
         <img src="brand.png" alt="" width="32" height="32">

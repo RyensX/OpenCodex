@@ -144,6 +144,7 @@ async fn connected(
                             if !g.receive_frame(&id, &tx, &frame).await { continue; }
                             frame["client"] = json!(id);
                             match frame["op"].as_str() {
+                                Some("usage-active") => crate::attachment::launcher::web_active(&g.instance.id),
                                 Some("release-opened") => {
                                     if let Some(version) = frame["version"].as_str() {
                                         g.mark_release_opened(version).await;

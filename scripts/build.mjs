@@ -21,6 +21,7 @@ await Promise.all([
     platform: 'browser',
     target: 'es2022'
   }),
+  ...['usage.html', 'usage.js'].map(name => copyFile(root + 'src/enhancements/usage-statistics/' + name, launcher + name)),
   ...['index.html', 'style.css', 'brand.png'].map(name => copyFile(root + 'launcher/' + name, launcher + name))
 ]);
 await build({

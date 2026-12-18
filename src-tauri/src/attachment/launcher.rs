@@ -19,6 +19,14 @@ pub(super) fn forward(live: &Live, instance: &str, payload: &Value) {
     send(json!({"instance": instance, "owner": live.marker, "request": request}));
 }
 
+// 网页只允许发送固定的活跃信号，不透传网页指定的方法或参数。
+pub(crate) fn web_active(instance: &str) {
+    send(json!({
+        "instance": instance,
+        "request": { "plugin": "usageStatistics", "method": "active" }
+    }));
+}
+
 pub(super) fn disconnect(live: &Live) {
     send(json!({"owner": live.marker, "disconnected": true}));
 }
