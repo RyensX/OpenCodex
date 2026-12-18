@@ -34,5 +34,11 @@ function attach({ objects, rpc }, settings, marker, version, mountLocal, createL
 
 // 先完成主窗口接口查找，再安装增强和启动心跳租约。
 export function install(objects, settings, marker, version, mountLocal, createLauncher) {
-  return attach({ objects, rpc: discoverRpc(objects) }, settings, marker, version, mountLocal, createLauncher);
+  try {
+    return attach({ objects, rpc: discoverRpc(objects) }, settings, marker, version, mountLocal, createLauncher);
+  } catch (error) {
+    // 将等待状态和原始堆栈一起交给接入层，由重试循环决定何时记录。
+    if (error.code === 'OC_CLIENT_NOT_READY') return { waitingForClient: error.stack };
+    throw error;
+  }
 }

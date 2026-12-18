@@ -51,6 +51,11 @@ pub(super) fn lookup(id: &str) -> Option<[&'static str; 2]> {
             "已有 OpenCodex 持有此窗口，请先断开",
             "This window is already connected to OpenCodex. Disconnect it first.",
         ],
+        "attachment.errors.clientNotReady" => [
+            "客户端持续未就绪：{detail}",
+            "Client still not ready: {detail}",
+        ],
+        "attachment.status.waitingForClient" => ["等待客户端就绪", "Waiting for client readiness"],
         "attachment.errors.windowMissing" => [
             "实例没有正常窗口",
             "The instance has no available window",

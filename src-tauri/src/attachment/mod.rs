@@ -17,6 +17,18 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::{broadcast, watch, RwLock};
+const CLIENT_NOT_READY: &str = "attachment.errors.clientNotReady";
+
+fn waiting_for_client(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Message {
+            id: CLIENT_NOT_READY,
+            ..
+        }
+    )
+}
+
 #[derive(Clone)]
 pub struct Live {
     assets: Arc<Generation>,
@@ -167,6 +179,7 @@ impl Attachment {
         let mut delay_ms = 100;
         let mut attempt = 0;
         let mut last_error = None;
+        let mut waiting_since = None;
         while !*stop.borrow() {
             attempt += 1;
             self.set_status(
@@ -179,6 +192,7 @@ impl Attachment {
                 Ok(live) => {
                     delay_ms = 100;
                     last_error = None;
+                    waiting_since = None;
                     if *stop.borrow() {
                         Self::clean(&live).await;
                         break;
@@ -256,11 +270,23 @@ impl Attachment {
                     // 连接详情进入运行日志，相同连续重试错误仅记录一次。
                     let chinese = error.localized(Locale::Chinese);
                     let english = error.localized(Locale::English);
-                    if last_error.as_ref() != Some(&error) {
-                        // 窗口已经出现时，桥接初始化从短间隔重新计时。
-                        if last_error == Some(Error::message("attachment.errors.windowMissing")) {
-                            delay_ms = 100;
-                        }
+                    // 连续等待满一个最大重试间隔后只记录一次，忽略每轮脚本堆栈差异。
+                    let waiting = waiting_for_client(&error);
+                    let should_log = if waiting {
+                        let since = waiting_since.get_or_insert_with(std::time::Instant::now);
+                        since.elapsed().as_millis() >= 3000
+                            && !last_error.as_ref().is_some_and(waiting_for_client)
+                    } else {
+                        waiting_since = None;
+                        last_error.as_ref() != Some(&error)
+                    };
+                    if last_error == Some(Error::message("attachment.errors.windowMissing"))
+                        && error != Error::message("attachment.errors.windowMissing")
+                    {
+                        delay_ms = 100;
+                        last_error = None;
+                    }
+                    if should_log {
                         let failure = |locale: Locale, detail: &str| {
                             locale.format(
                                 "launcher.logs.attachmentFailed",
@@ -278,10 +304,18 @@ impl Attachment {
                         }
                         last_error = Some(error.clone());
                     }
-                    self.publish_status(
-                        json!({"phase":"waiting","message":chinese,"messageEn":english}),
-                    )
-                    .await;
+                    if waiting {
+                        self.set_status(
+                            json!({"phase":"waiting"}),
+                            "attachment.status.waitingForClient",
+                        )
+                        .await;
+                    } else {
+                        self.publish_status(
+                            json!({"phase":"waiting","message":chinese,"messageEn":english}),
+                        )
+                        .await;
+                    }
                 }
             }
             if !*stop.borrow() {

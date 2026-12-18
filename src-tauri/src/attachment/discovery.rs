@@ -109,7 +109,7 @@ impl Attachment {
         let started = Instant::now();
         let settings = self.settings.read().await.clone();
         let result = Self::install(cdp.clone(), settings, &p.executable, &mut log).await;
-        if !log.zh.is_empty() {
+        if !log.zh.is_empty() && !result.as_ref().is_err_and(super::waiting_for_client) {
             let (zh, en) = if result.is_ok() {
                 ("接入成功", "Attached")
             } else {
@@ -366,11 +366,17 @@ impl Attachment {
         let marker = json!(live.marker);
         let version = json!(*MAIN_VERSION);
         let (services, factory) = launcher();
-        value(cdp.call("Runtime.callFunctionOn", json!({
+        let result = value(cdp.call("Runtime.callFunctionOn", json!({
             "objectId": objects,
             "functionDeclaration": format!("function(){{{services};{ENHANCEMENTS};{RPC};return OpenCodexRpc.install(this,{settings},{marker},{version},OpenCodexEnhancements.mountLocal,{factory})}}"),
             "returnByValue": true
         })).await?)?;
+        if let Some(detail) = result["waitingForClient"].as_str() {
+            return Err(Error::with_values(
+                super::CLIENT_NOT_READY,
+                [("detail", detail.to_owned())],
+            ));
+        }
         Ok(())
     }
 

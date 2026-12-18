@@ -8,7 +8,10 @@ export function desktopManagers(objects, remember) {
   if (!managers.length && objects.some(value => {
     try { return Object.hasOwn(value, 'appServerManagers') && value.appServerManagers != null; }
     catch { return false; }
-  })) throw Error(t('enhancements.errors.messageManagerNotReady'));
+  })) {
+    // 用固定标记区分启动等待与挂载异常，避免依赖本地化文案。
+    throw Object.assign(Error(t('enhancements.errors.messageManagerNotReady')), { code: 'OC_CLIENT_NOT_READY' });
+  }
 
   // 记录原管理器，卸载时仍按原路径恢复方法。
   remember?.(...managers);
