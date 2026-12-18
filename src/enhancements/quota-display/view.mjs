@@ -1,3 +1,4 @@
+import { countdownCSS, quotaCountdown } from './countdown.mjs';
 import { remainingWindows } from './source.mjs';
 
 const CENTER = '[data-transition-phase] svg[data-no-autosize][viewBox="0 0 28 28"]';
@@ -7,6 +8,7 @@ const ARC = 'svg[data-no-autosize][viewBox="2.5 2.5 27 27"] path[pathLength="100
 const TONE = 'data-oc-quota-tone';
 const SVG = 'http://www.w3.org/2000/svg';
 const CSS = `
+  ${countdownCSS}
   ${CENTER}:has(> ${LABEL}) > ${DIAMOND} { visibility: hidden; }
   [${TONE}="green"] { --oc-quota-color: light-dark(#15733f, #6ddd9d); }
   [${TONE}="orange"] { --oc-quota-color: light-dark(#a14607, #ffac73); }
@@ -76,6 +78,7 @@ function renderMeter(center) {
 
 // 圆环的样式、监听器和标签由同一视图管理。
 export function quotaView(schedule) {
+  const countdown = quotaCountdown(schedule);
   const style = document.createElement('style');
   style.dataset.ocFeature = 'quota-display';
   style.textContent = CSS;
@@ -93,6 +96,7 @@ export function quotaView(schedule) {
   }
 
   function clear() {
+    countdown.clear();
     observer.disconnect();
     style.remove();
     for (const label of document.querySelectorAll(LABEL)) label.remove();
@@ -103,6 +107,7 @@ export function quotaView(schedule) {
     mount,
     clear,
     render() {
+      countdown.render();
       for (const center of document.querySelectorAll(CENTER)) renderMeter(center);
     }
   };
