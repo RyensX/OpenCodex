@@ -36,8 +36,12 @@ export function discoverRpc(objects) {
     Session = sessionTypes[0].constructor,
     Stub = stubTypes[0].constructor,
     Target = Object.getPrototypeOf(Stub);
-  const mainReference = objects.find(
-    (object) => object.entry === core.imports[0] && typeof object.dup === 'function'
+  const mainEntry = core.imports[0];
+  // 只匹配有效的主引用，读取实例字段描述符以避开无关的 entry getter。
+  const mainReference = mainEntry && objects.find(
+    (object) =>
+      Object.getOwnPropertyDescriptor(object, 'entry')?.value === mainEntry &&
+      typeof object.dup === 'function'
   );
   if (!mainReference) throw Error('本机 RPC 主引用不可用');
   return { core, Session, Stub, Target, mainReference };
