@@ -19,6 +19,8 @@ export function predictionHints() {
       if (event.pointerType !== 'touch' || !hitsHint(event)) return;
       event.preventDefault();
       event.stopPropagation();
+      // 文档捕获阶段已将这次触摸记为点击输入框，通知键盘模块撤销聚焦请求。
+      editor.dispatchEvent(new CustomEvent('oc-prediction-hint-press', { bubbles: true }));
     }
 
     function accept(event) {

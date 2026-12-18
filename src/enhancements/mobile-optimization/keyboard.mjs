@@ -15,6 +15,14 @@ export function mobileKeyboard(enabled) {
   const clearRequest = () => {
     requestedEditor = null;
   };
+  const keyboardOpen = () => navigator.virtualKeyboard?.boundingRect.height > 0 ||
+    Math.max(restingHeight, innerHeight) - visibleHeight() > 100;
+  const predictionPress = event => {
+    if (event.target !== requestedEditor) return;
+    clearRequest();
+    // 手动收起键盘后编辑器可能仍有焦点，仅在键盘已收起时释放。
+    if (document.activeElement === event.target && !keyboardOpen()) event.target.blur();
+  };
   const pointerDown = event => {
     clearRequest();
     if (!mobile() || !event.isTrusted) return;
@@ -27,9 +35,7 @@ export function mobileKeyboard(enabled) {
     if (!button || submissionEditor(button) !== active) return;
 
     // 手动收键盘后编辑器可能仍持有焦点。发送前释放残留焦点，避免再次唤起键盘。
-    const keyboardOpen = navigator.virtualKeyboard?.boundingRect.height > 0 ||
-      Math.max(restingHeight, innerHeight) - visibleHeight() > 100;
-    if (keyboardOpen) event.preventDefault();
+    if (keyboardOpen()) event.preventDefault();
     else active.blur();
   };
   const focus = event => {
@@ -54,6 +60,7 @@ export function mobileKeyboard(enabled) {
   return {
     start() {
       document.addEventListener('pointerdown', pointerDown, true);
+      document.addEventListener('oc-prediction-hint-press', predictionPress, true);
       document.addEventListener('pointercancel', clearRequest, true);
       document.addEventListener('click', clearRequest, true);
       document.addEventListener('focus', focus, true);
@@ -67,6 +74,7 @@ export function mobileKeyboard(enabled) {
     },
     dispose() {
       document.removeEventListener('pointerdown', pointerDown, true);
+      document.removeEventListener('oc-prediction-hint-press', predictionPress, true);
       document.removeEventListener('pointercancel', clearRequest, true);
       document.removeEventListener('click', clearRequest, true);
       document.removeEventListener('focus', focus, true);
