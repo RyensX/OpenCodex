@@ -17,7 +17,7 @@ function installTabBranding() {
   document.head.append(icon);
 
   // 网关在原始标题之前加载脚本，监听首次解析和后续会话切换时的标题变化。
-  const prefix = 'OpenCodex: ';
+  const prefix = 'OpenCodex | ';
   const syncTitle = () => {
     const title = document.title;
     if (title && !title.startsWith(prefix)) document.title = prefix + title;
