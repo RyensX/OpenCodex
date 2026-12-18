@@ -21,6 +21,48 @@ export function accountAnchor(menu, choices) {
   return choices.find(item => matchesLabel(item, settings)) ?? logout ?? choices.at(-1);
 }
 
+// 完整保留宿主的标签、图标和布局，移除原菜单项的身份和操作绑定。
+function cloneLogoutItem(template) {
+  const button = template.cloneNode(true);
+  for (const node of [button, ...button.querySelectorAll('*')]) {
+    for (const name of node.getAttributeNames()) {
+      if (/^(?:on.*|id|href|formaction|data-action|data-command|data-testid|aria-labelledby|aria-controls|data-highlighted)$/i.test(name)) {
+        node.removeAttribute(name);
+      }
+    }
+  }
+  // 只替换文字节点，保留包裹文字的元素及其样式。
+  const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!text.data.trim() || text.parentElement.closest('svg,kbd,[aria-hidden="true"]')) continue;
+    button._ocLabel ??= text;
+    if (signOut.test(text.data.trim())) {
+      button._ocLabel = text;
+      break;
+    }
+  }
+  button._ocLabel ??= button.appendChild(document.createTextNode(''));
+  return button;
+}
+
+// 部分账户菜单没有退出登录项，沿用原有布局。
+function createDefaultItem(anchor) {
+  const button = document.createElement('button');
+  button.className = anchor.className;
+  button.style.cssText = 'display:flex;align-items:center;gap:8px;width:100%;text-align:start;cursor:pointer';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  for (const [key, value] of Object.entries({
+    'aria-hidden': 'true', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none',
+    stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+  })) svg.setAttribute(key, value);
+  path.setAttribute('d', 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 8l4 4-4 4M8 12h10');
+  svg.append(path);
+  button._ocLabel = document.createElement('span');
+  button.append(svg, button._ocLabel);
+  return button;
+}
+
 // 只退出 OpenCodex 的网页认证，保留桌面账户登录状态。
 export function installAuthMenu() {
   const selector='[data-oc-auth-logout]',items=new Set();let busy=false,disposed=false,scheduled=false,errorBox,errorDetail;
@@ -30,7 +72,8 @@ export function installAuthMenu() {
     item.setAttribute('aria-label', t('browser.auth.signOut'));
     item.title = t('browser.auth.signOutTitle');
     item._ocLabel.textContent = t(busy ? 'browser.auth.signingOut' : 'browser.auth.signOut');
-    item.setAttribute('aria-disabled', String(busy));
+    if (busy) item.setAttribute('aria-disabled', 'true');
+    else item.removeAttribute('aria-disabled');
   }
   function refreshError() {
     if (!errorBox) return;
@@ -50,21 +93,10 @@ export function installAuthMenu() {
         menuOf(item) === menu && item.getAttribute('aria-disabled') !== 'true' && !item.disabled);
       const anchor = accountAnchor(menu, choices);
       if (!anchor) continue;
-      // 独立创建可交互元素，避免复制宿主的快捷键、子菜单和账户操作。
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = anchor.className;
-      button.style.cssText = 'display:flex;align-items:center;gap:8px;width:100%;text-align:start;cursor:pointer';
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      const path = document.createElementNS(svg.namespaceURI, 'path');
-      for (const [key, value] of Object.entries({
-        'aria-hidden': 'true', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none',
-        stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-      })) svg.setAttribute(key, value);
-      path.setAttribute('d', 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 8l4 4-4 4M8 12h10');
-      svg.append(path);
-      button._ocLabel = document.createElement('span');
-      button.append(svg, button._ocLabel);
+      // 样式来自退出登录项，插入位置仍由原账户菜单锚点决定。
+      const template = choices.find(item => matchesLabel(item, signOut));
+      const button = template ? cloneLogoutItem(template) : createDefaultItem(anchor);
+      if (button.tagName === 'BUTTON') button.type = 'button';
       button.dataset.ocAuthLogout='';button.setAttribute('role','menuitem');button.tabIndex=0;
       refreshItem(button);
       for(const event of ['pointerenter','focus'])button.addEventListener(event,()=>button.setAttribute('data-highlighted',''));
