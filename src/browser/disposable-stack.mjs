@@ -14,7 +14,8 @@ if (typeof globalThis.DisposableStack !== 'function') {
     }
 
     #checkActive() {
-      if (this.disposed) throw new ReferenceError('DisposableStack is already disposed');
+      // 内部状态只看私有字段，子类可能覆盖公开的 disposed 访问器
+      if (this.#callbacks === null) throw new ReferenceError('DisposableStack is already disposed');
     }
 
     defer(callback) {
@@ -36,7 +37,7 @@ if (typeof globalThis.DisposableStack !== 'function') {
       // 注册时捕获释放方法，调用时保留原对象作为接收者
       const dispose = value[Symbol.dispose];
       if (typeof dispose !== 'function') throw new TypeError('Object is not disposable');
-      this.#callbacks.push(() => dispose.call(value));
+      this.#callbacks.push(() => Reflect.apply(dispose, value, []));
       return value;
     }
 
@@ -49,7 +50,7 @@ if (typeof globalThis.DisposableStack !== 'function') {
     }
 
     dispose() {
-      if (this.disposed) return;
+      if (this.#callbacks === null) return;
       const callbacks = this.#callbacks;
       // 先标记为已释放，避免清理回调重入时重复执行
       this.#callbacks = null;

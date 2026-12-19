@@ -35,6 +35,36 @@ test('浏览器缺少资源管理接口时，订阅和清理回调按注册逆�
   assert.deepEqual(calls, ['last', 'listener', subscription]);
 });
 
+test('释放方法的 call 属性被覆盖时，仍以原资源为接收者执行清理', async () => {
+  const page = await browser();
+  const stack = new page.DisposableStack();
+  const calls = [];
+  function cleanup() {
+    calls.push(this);
+  }
+  cleanup.call = () => {};
+  const resource = { [page.Symbol.dispose]: cleanup };
+  stack.use(resource);
+  stack.dispose();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], resource);
+});
+
+test('子类覆盖 disposed 后仍只释放一次，并拒绝继续注册或转移', async () => {
+  const page = await browser();
+  class Stack extends page.DisposableStack {
+    get disposed() { return false; }
+  }
+  const stack = new Stack();
+  let count = 0;
+  stack.defer(() => count++);
+  stack.dispose();
+  stack.dispose();
+  assert.equal(count, 1);
+  assert.throws(() => stack.defer(() => {}), { name: 'ReferenceError' });
+  assert.throws(() => stack.move(), { name: 'ReferenceError' });
+});
+
 test('move 转移清理责任，已释放的栈不能继续注册', async () => {
   const page = await browser();
   const stack = new page.DisposableStack();
