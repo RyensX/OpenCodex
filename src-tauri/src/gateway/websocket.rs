@@ -15,9 +15,42 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use std::{net::SocketAddr, sync::Arc};
+use std::{io::Read, net::SocketAddr, sync::Arc};
 use tokio::sync::mpsc;
 use uuid::Uuid;
+
+const MAX_MESSAGE: usize = 32 * 1024 * 1024;
+const GZIP_THRESHOLD: usize = 1024;
+
+// 历史队列保留原始 JSON，只有写出时才按本次连接的能力编码
+async fn encode(message: Message) -> Message {
+    let Message::Text(ref text) = message else {
+        return message;
+    };
+    if !(GZIP_THRESHOLD..=MAX_MESSAGE).contains(&text.len()) {
+        return message;
+    }
+    let source = text.clone();
+    match tokio::task::spawn_blocking(move || crate::encoding::gzip_if_smaller(source.as_bytes()))
+        .await
+    {
+        Ok(Some(bytes)) => Message::Binary(bytes),
+        _ => message,
+    }
+}
+
+// 一个二进制消息只允许一个完整的 gzip 流，原文与传输消息使用同一大小限制
+fn decode(data: &[u8], limit: usize) -> Option<String> {
+    let mut decoder = flate2::bufread::GzDecoder::new(data);
+    let mut text = String::new();
+    decoder
+        .by_ref()
+        .take(limit as u64 + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() <= limit && decoder.into_inner().is_empty()).then_some(text)
+}
+
 pub(super) async fn ws(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     State(g): State<Arc<Gateway>>,
@@ -49,6 +82,7 @@ pub(super) async fn ws(
             None => return error_response(503, locale.text("attachment.errors.hostDisconnected")),
         };
         Some(Resume {
+            gzip: params.get("codec").is_some_and(|codec| codec == "gzip1"),
             generation: params
                 .get("generation")
                 .and_then(|id| Uuid::parse_str(id).ok()),
@@ -73,7 +107,7 @@ pub(super) async fn ws(
         );
     }
     upgrade
-        .max_message_size(32 * 1024 * 1024)
+        .max_message_size(MAX_MESSAGE)
         .on_upgrade(move |socket| {
             connected(g, id, session, socket, address.ip().to_string(), resume)
         })
@@ -87,6 +121,7 @@ async fn connected(
     address: String,
     resume: Option<Resume>,
 ) {
+    let gzip = resume.as_ref().is_some_and(|r| r.gzip);
     let runtime = resume.as_ref().map(|resume| resume.runtime.clone());
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -125,11 +160,27 @@ async fn connected(
                 let Some(out) = out else { break };
                 let closing = matches!(out, Message::Close(_));
                 if let Message::Close(Some(frame)) = &out { finished = frame.code == 4001; }
+                let out = if gzip { encode(out).await } else { out };
                 if sink.send(out).await.is_err() || closing { break; }
             }
             incoming = stream.next() => {
                 let Some(Ok(message)) = incoming else { break };
                 last_seen = std::time::Instant::now();
+                let message = match message {
+                    Message::Binary(data) if gzip => {
+                        if session.expires <= now() { finished = true; break; }
+                        let decoded = tokio::task::spawn_blocking(move || decode(&data, MAX_MESSAGE)).await;
+                        let Ok(Some(text)) = decoded else {
+                            // 在确认序号前关闭，客户端可退回文本并补发未确认的消息
+                            let _ = sink.send(Message::Close(Some(CloseFrame {
+                                code: 1007, reason: "Invalid gzip message".into()
+                            }))).await;
+                            break;
+                        };
+                        Message::Text(text.into())
+                    }
+                    other => other,
+                };
                 match message {
                     Message::Close(close) => {
                         finished = close.is_some_and(|frame| frame.code == 1000);
@@ -205,5 +256,27 @@ async fn forward(
             }
         };
         g.reply(&id, generation, reply).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn gzip_requires_savings_and_checks_stream_boundaries() {
+        let small = Message::Text("a".repeat(GZIP_THRESHOLD - 1).into());
+        assert!(matches!(encode(small).await, Message::Text(_)));
+        assert!(crate::encoding::gzip_if_smaller(b"abc").is_none());
+        let text = "会话记录".repeat(512);
+        let Message::Binary(data) = encode(Message::Text(text.clone().into())).await else {
+            panic!("expected gzip");
+        };
+        assert_eq!(decode(&data, text.len()).unwrap(), text);
+        assert!(decode(&data, text.len() - 1).is_none());
+        assert!(decode(&data[..data.len() - 1], MAX_MESSAGE).is_none());
+        assert!(decode(&[&data[..], &data[..]].concat(), MAX_MESSAGE).is_none());
+        let invalid = crate::encoding::gzip_if_smaller(&[0xff; 4096]).unwrap();
+        assert!(decode(&invalid, MAX_MESSAGE).is_none());
     }
 }

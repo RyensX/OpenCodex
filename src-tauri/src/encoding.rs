@@ -17,15 +17,21 @@ type Compressed = Option<(Bytes, String)>;
 type Slot = Arc<OnceLock<Compressed>>;
 static CACHE: LazyLock<Mutex<VecDeque<(String, usize, Slot)>>> = LazyLock::new(Default::default);
 
-fn compress(data: &Bytes) -> Compressed {
+// HTTP 和 WebSocket 共用压缩策略，只有 HTTP 表示需要 ETag 和缓存
+pub(crate) fn gzip_if_smaller(data: &[u8]) -> Option<Bytes> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(data).ok()?;
     let bytes = encoder.finish().ok()?;
     if bytes.len() >= data.len() {
         return None;
     }
+    Some(bytes.into())
+}
+
+fn compress(data: &Bytes) -> Compressed {
+    let bytes = gzip_if_smaller(data)?;
     let digest = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes));
-    Some((bytes.into(), format!("\"{digest}\"")))
+    Some((bytes, format!("\"{digest}\"")))
 }
 
 fn cached_slot(tag: &str, len: usize) -> Slot {

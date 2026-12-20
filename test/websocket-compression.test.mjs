@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { decodeMessage, encodeMessage } from '../src/browser/websocket-codec.mjs';
+import { loadModule, settle } from './fixtures/module.mjs';
+
+const large = '你好，OpenCodex 🪟'.repeat(500);
+
+test('按 UTF-8 字节选择压缩，拒绝截断数据和超出解压上限的消息', async () => {
+  const short = '中'.repeat(341);
+  assert.equal(await encodeMessage(short), short);
+  const packed = await encodeMessage(short + 'x');
+  assert.equal(gunzipSync(packed).toString(), short + 'x');
+  const data = gzipSync(large);
+  assert.equal(await decodeMessage(new Blob([data]), Buffer.byteLength(large)), large);
+  await assert.rejects(decodeMessage(new Blob([data]), Buffer.byteLength(large) - 1), RangeError);
+  await assert.rejects(decodeMessage(new Blob([data.subarray(0, -1)])));
+});
+
+// 模拟浏览器的默认二进制事件类型 Blob，直接运行正式会话模块
+async function browser(t, overrides = {}) {
+  let socket;
+  const received = [];
+  const disconnected = [];
+  class Socket {
+    frames = [];
+    readyState = 1;
+    constructor(url) {
+      this.url = new URL(url);
+      socket = this;
+    }
+    send(frame) { this.frames.push(frame); }
+    close(code) {
+      this.readyState = 3;
+      this.onclose({ code });
+    }
+    deliver(data) { this.onmessage({ data }); }
+    handshake(codec) {
+      this.onopen();
+      this.deliver(JSON.stringify({ op: 'session', generation: 'first', ack: 0, codec }));
+    }
+  }
+  const { module } = await loadModule('../../src/browser/session.mjs', {
+    WebSocket: Socket, location: new URL('http://localhost/'), setTimeout, clearTimeout,
+    Blob, Response, CompressionStream, DecompressionStream, TextDecoder, URLSearchParams, ...overrides
+  });
+  const session = module.createSession('web', null, { connected() {} });
+  session.listen(async value => received.push(value), assert.fail, code => disconnected.push(code));
+  t.after(() => session.close());
+  return { session, received, disconnected, get socket() { return socket; } };
+}
+
+async function until(predicate) {
+  const deadline = Date.now() + 3000;
+  while (!predicate()) {
+    if (Date.now() > deadline) assert.fail('等待网页传输超时');
+    await settle();
+  }
+}
+
+test('旧浏览器或网关未协商时继续使用文本，压缩失败也回退到文本', async t => {
+  const legacy = await browser(t, { DecompressionStream: undefined });
+  assert.equal(legacy.socket.url.searchParams.has('codec'), false);
+  const plain = await browser(t, { location: new URL('http://localhost/?oc_plain=1') });
+  assert.equal(plain.socket.url.searchParams.has('codec'), false);
+  const page = await browser(t);
+  assert.equal(page.socket.url.searchParams.get('codec'), 'gzip1');
+  page.socket.handshake();
+  page.session.send({ value: large });
+  assert.equal(JSON.parse(page.socket.frames[0]).value, large);
+
+  const broken = await browser(t, { CompressionStream: class { constructor() { throw Error(); } } });
+  broken.socket.handshake('gzip1');
+  broken.session.send({ value: large });
+  await until(() => broken.socket.frames.length);
+  assert.equal(JSON.parse(broken.socket.frames[0]).value, large);
+});
+
+test('已协商连接按序收发混合帧，重连后只补发未确认消息', async t => {
+  const page = await browser(t);
+  const { socket, session } = page;
+  session.send({ value: large });
+  socket.handshake('gzip1');
+  session.send({ value: 'second' });
+  socket.deliver(new Blob([gzipSync(JSON.stringify({ op: 'frame', seq: 1, value: large }))]));
+  socket.deliver(JSON.stringify({ op: 'ack', ack: 1 }));
+  socket.deliver(JSON.stringify({ op: 'frame', seq: 2, value: 'second' }));
+  const messages = () => socket.frames.filter(data => typeof data !== 'string' || JSON.parse(data).seq);
+  await until(() => page.received.length === 2 && messages().length === 2);
+  assert.deepEqual(page.received, [large, 'second']);
+  const sent = messages().map(data => JSON.parse(typeof data === 'string' ? data : gunzipSync(data)));
+  assert.deepEqual(sent.map(frame => frame.seq), [1, 2]);
+  assert.equal(sent[0].value, large);
+  assert.equal(typeof messages()[0], 'object');
+  assert.equal(typeof messages()[1], 'string');
+
+  session.interrupt();
+  session.connect();
+  assert.equal(page.socket.url.searchParams.get('resume'), '2');
+  page.socket.handshake();
+  assert.deepEqual(page.socket.frames.map(data => JSON.parse(data).seq), [2]);
+});
+
+test('损坏的压缩帧不推进确认位置，重连时降级并重放', async t => {
+  const page = await browser(t);
+  page.socket.handshake('gzip1');
+  page.socket.deliver(new Blob(['invalid']));
+  page.socket.deliver(JSON.stringify({ op: 'frame', seq: 1, value: 'stale' }));
+  await until(() => page.disconnected.length);
+  page.session.connect();
+  assert.equal(page.socket.url.searchParams.has('codec'), false);
+  assert.equal(page.socket.url.searchParams.get('resume'), '0');
+  page.socket.handshake();
+  page.socket.deliver(JSON.stringify({ op: 'frame', seq: 1, value: 'replayed' }));
+  await settle();
+  assert.deepEqual(page.received, ['replayed']);
+});
+
+test('压缩期间断线，旧任务不能越过新握手或重复发送', async t => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  class DelayedResponse extends Response {
+    async arrayBuffer() {
+      started.resolve();
+      await release.promise;
+      return super.arrayBuffer();
+    }
+  }
+  const page = await browser(t, { Response: DelayedResponse });
+  const old = page.socket;
+  old.handshake('gzip1');
+  page.session.send({ value: large });
+  await started.promise;
+  old.close(1007);
+  page.session.connect();
+  assert.equal(page.socket.url.searchParams.has('codec'), false);
+  page.socket.handshake();
+  release.resolve();
+  await settle();
+  assert.deepEqual(old.frames, []);
+  assert.deepEqual(page.socket.frames.map(data => JSON.parse(data).seq), [1]);
+});
