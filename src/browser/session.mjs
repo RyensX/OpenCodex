@@ -85,10 +85,8 @@ export function createSession(id, next, recovery) {
       for (const frame of outbound.values()) current.send(JSON.stringify(frame));
       outbound.clear();
     };
-    const handleText = text => {
-      if (socket !== current) return;
+    const handlePacket = packet => {
       try {
-        const packet = JSON.parse(text);
         // 兼容网关旧版发送的裸事件；可恢复会话仍须等确认后才发送队列。
         if (!recovery || (generation == null && !['session', 'frame', 'ack'].includes(packet.op))) {
           void receive(packet).catch(error => fault(error.message));
@@ -97,7 +95,7 @@ export function createSession(id, next, recovery) {
         if (packet.op === 'session') {
           clearTimeout(connectTimer);
           if (reset || (generation && generation !== packet.generation)) replaceSession();
-          gzip = offerGzip && packet.codec === 'gzip1';
+          gzip = offerGzip && Object.hasOwn(packet, 'codec') && packet.codec === 'gzip1';
           generation = packet.generation;
           acknowledge(packet.ack);
           online = true;
@@ -120,12 +118,26 @@ export function createSession(id, next, recovery) {
       }
     };
     current.onmessage = event => {
-      if (!gzip) return handleText(event.data);
+      if (socket !== current || closed) return;
+      if (!gzip) {
+        try {
+          handlePacket(JSON.parse(event.data));
+        } catch (error) {
+          fault(error.message);
+        }
+        return;
+      }
       // 后到的文本帧也必须排队，防止异步解压期间跳过消息序号
       receiving = receiving.then(async () => {
         if (socket !== current || closed) return;
         const text = typeof event.data === 'string' ? event.data : await decodeMessage(event.data);
-        if (!closed) handleText(text);
+        // 解压成功但 JSON 无效时也不能跳过这一帧，否则后续序号都无法被接收
+        if (socket !== current || closed) return;
+        const packet = JSON.parse(text);
+        if (!packet || typeof packet !== 'object' || Array.isArray(packet)) {
+          throw new TypeError('Invalid WebSocket message');
+        }
+        handlePacket(packet);
       }).catch(() => {
         if (socket !== current) return;
         // 失败帧尚未确认，下次以文本协议重放

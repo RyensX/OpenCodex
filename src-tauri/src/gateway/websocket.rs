@@ -166,54 +166,56 @@ async fn connected(
             incoming = stream.next() => {
                 let Some(Ok(message)) = incoming else { break };
                 last_seen = std::time::Instant::now();
-                let message = match message {
-                    Message::Binary(data) if gzip => {
-                        if session.expires <= now() { finished = true; break; }
-                        let decoded = tokio::task::spawn_blocking(move || decode(&data, MAX_MESSAGE)).await;
-                        let Ok(Some(text)) = decoded else {
-                            // 在确认序号前关闭，客户端可退回文本并补发未确认的消息
-                            let _ = sink.send(Message::Close(Some(CloseFrame {
-                                code: 1007, reason: "Invalid gzip message".into()
-                            }))).await;
-                            break;
-                        };
-                        Message::Text(text.into())
-                    }
-                    other => other,
-                };
-                match message {
+                let mut frame = match message {
                     Message::Close(close) => {
                         finished = close.is_some_and(|frame| frame.code == 1000);
                         break;
                     }
                     Message::Ping(value) => {
                         if sink.send(Message::Pong(value)).await.is_err() { break; }
+                        continue;
                     }
                     Message::Text(text) => {
                         if session.expires <= now() { finished = true; break; }
-                        if let Ok(mut frame) = serde_json::from_str::<Value>(&text) {
-                            if !g.receive_frame(&id, &tx, &frame).await { continue; }
-                            frame["client"] = json!(id);
-                            match frame["op"].as_str() {
-                                Some("usage-active") => crate::attachment::launcher::web_active(&g.instance.id),
-                                Some("release-opened") => {
-                                    if let Some(version) = frame["version"].as_str() {
-                                        g.mark_release_opened(version).await;
-                                    }
-                                }
-                                Some("route") => g.publish_route(frame["value"].clone()).await,
-                                Some("ui-result") => {
-                                    if !g.fixture { let _ = g.attachment.answer(frame, runtime.as_deref()).await; }
-                                }
-                                Some("ipc") | Some("port") => {
-                                    let asynchronous = frame["method"] == "invoke";
-                                    let pending = forward(g.clone(), id.clone(), generation, runtime.clone(), frame);
-                                    if asynchronous { requests.spawn(pending); }
-                                    else { pending.await; }
-                                }
-                                _ => {}
-                            }
+                        let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
+                        frame
+                    }
+                    Message::Binary(data) if gzip => {
+                        if session.expires <= now() { finished = true; break; }
+                        let decoded = tokio::task::spawn_blocking(move || {
+                            let text = decode(&data, MAX_MESSAGE)?;
+                            serde_json::from_str::<Value>(&text).ok().filter(Value::is_object)
+                        }).await;
+                        let Ok(Some(frame)) = decoded else {
+                            // 解压或 JSON 解析失败时，在确认序号前关闭连接以便回退重放
+                            let _ = sink.send(Message::Close(Some(CloseFrame {
+                                code: 1007, reason: "Invalid gzip message".into()
+                            }))).await;
+                            break;
+                        };
+                        if session.expires <= now() { finished = true; break; }
+                        frame
+                    }
+                    _ => continue,
+                };
+                if !g.receive_frame(&id, &tx, &frame).await { continue; }
+                frame["client"] = json!(id);
+                match frame["op"].as_str() {
+                    Some("usage-active") => crate::attachment::launcher::web_active(&g.instance.id),
+                    Some("release-opened") => {
+                        if let Some(version) = frame["version"].as_str() {
+                            g.mark_release_opened(version).await;
                         }
+                    }
+                    Some("route") => g.publish_route(frame["value"].clone()).await,
+                    Some("ui-result") => {
+                        if !g.fixture { let _ = g.attachment.answer(frame, runtime.as_deref()).await; }
+                    }
+                    Some("ipc") | Some("port") => {
+                        let asynchronous = frame["method"] == "invoke";
+                        let pending = forward(g.clone(), id.clone(), generation, runtime.clone(), frame);
+                        if asynchronous { requests.spawn(pending); }
+                        else { pending.await; }
                     }
                     _ => {}
                 }

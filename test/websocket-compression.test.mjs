@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import vm from 'node:vm';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { decodeMessage, encodeMessage } from '../src/browser/websocket-codec.mjs';
 import { loadModule, settle } from './fixtures/module.mjs';
@@ -40,14 +41,17 @@ async function browser(t, overrides = {}) {
       this.deliver(JSON.stringify({ op: 'session', generation: 'first', ack: 0, codec }));
     }
   }
-  const { module } = await loadModule('../../src/browser/session.mjs', {
+  const { module, context } = await loadModule('../../src/browser/session.mjs', {
     WebSocket: Socket, location: new URL('http://localhost/'), setTimeout, clearTimeout,
     Blob, Response, CompressionStream, DecompressionStream, TextDecoder, URLSearchParams, ...overrides
   });
   const session = module.createSession('web', null, { connected() {} });
-  session.listen(async value => received.push(value), assert.fail, code => disconnected.push(code));
+  // 正式网页的 fault 只展示提示，不会抛异常触发重连
+  const faults = [];
+  session.listen(async value => received.push(value), message => faults.push(message), code => disconnected.push(code));
+  t.after(() => assert.deepEqual(faults, []));
   t.after(() => session.close());
-  return { session, received, disconnected, get socket() { return socket; } };
+  return { session, received, disconnected, context, get socket() { return socket; } };
 }
 
 async function until(predicate) {
@@ -74,6 +78,15 @@ test('旧浏览器或网关未协商时继续使用文本，压缩失败也回�
   broken.session.send({ value: large });
   await until(() => broken.socket.frames.length);
   assert.equal(JSON.parse(broken.socket.frames[0]).value, large);
+});
+
+test('旧网关没有明确确认 codec 时忽略原型上的同名属性', async t => {
+  const page = await browser(t);
+  vm.runInContext("Object.prototype.codec = 'gzip1'", page.context);
+  page.socket.handshake();
+  page.session.send({ value: large });
+  await until(() => page.socket.frames.length);
+  assert.equal(typeof page.socket.frames[0], 'string');
 });
 
 test('已协商连接按序收发混合帧，重连后只补发未确认消息', async t => {
@@ -116,14 +129,28 @@ test('损坏的压缩帧不推进确认位置，重连时降级并重放', async
   assert.deepEqual(page.received, ['replayed']);
 });
 
+test('gzip 解压后不是 JSON 时，从最后成功接收的位置恢复文本传输', async t => {
+  const page = await browser(t);
+  page.socket.handshake('gzip1');
+  page.socket.deliver(JSON.stringify({ op: 'frame', seq: 1, value: 'first' }));
+  page.socket.deliver(new Blob([gzipSync('invalid json')]));
+  page.socket.deliver(JSON.stringify({ op: 'frame', seq: 3, value: 'later' }));
+  await until(() => page.disconnected.length);
+  page.session.connect();
+  assert.equal(page.socket.url.searchParams.get('resume'), '1');
+  assert.equal(page.socket.url.searchParams.has('codec'), false);
+  assert.deepEqual(page.received, ['first']);
+});
+
 test('压缩期间断线，旧任务不能越过新握手或重复发送', async t => {
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
   class DelayedResponse extends Response {
     async arrayBuffer() {
+      const data = await super.arrayBuffer();
       started.resolve();
       await release.promise;
-      return super.arrayBuffer();
+      return data;
     }
   }
   const page = await browser(t, { Response: DelayedResponse });
@@ -139,4 +166,36 @@ test('压缩期间断线，旧任务不能越过新握手或重复发送', async
   await settle();
   assert.deepEqual(old.frames, []);
   assert.deepEqual(page.socket.frames.map(data => JSON.parse(data).seq), [1]);
+});
+
+test('重连后旧连接的解压错误不会使新连接降级', async t => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  class DelayedBlob extends Blob {
+    stream() {
+      started.resolve();
+      return new ReadableStream({
+        async start(controller) {
+          await release.promise;
+          controller.error(new Error('stale'));
+        }
+      });
+    }
+  }
+  const page = await browser(t);
+  page.socket.handshake('gzip1');
+  page.socket.deliver(new DelayedBlob(['stale']));
+  await started.promise;
+  page.session.interrupt();
+  page.session.connect();
+  page.socket.handshake('gzip1');
+  release.resolve();
+  page.socket.deliver(new Blob([gzipSync(JSON.stringify({ op: 'frame', seq: 1, value: large }))]));
+  await until(() => page.received.length);
+  assert.deepEqual(page.received, [large]);
+  assert.deepEqual(page.disconnected, [4000]);
+  page.session.interrupt();
+  page.session.connect();
+  assert.equal(page.socket.url.searchParams.get('codec'), 'gzip1');
+  assert.equal(page.socket.url.searchParams.get('resume'), '1');
 });

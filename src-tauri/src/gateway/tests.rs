@@ -191,6 +191,28 @@ mod integration {
     }
 
     #[tokio::test]
+    async fn malformed_json_in_gzip_requests_plain_replay() {
+        let (root, _, running, base) = setup().await;
+        let cookie = login(&base).await;
+        let id = uuid::Uuid::new_v4();
+        let mut ws = connect(&base, &cookie, &format!("{id}&resume=0&codec=gzip1")).await;
+        // 跳过握手、设置和路由快照，发送 gzip 校验正确但 JSON 无效的消息
+        for _ in 0..3 {
+            next_data(&mut ws).await;
+        }
+        let packed = crate::encoding::gzip_if_smaller(&[b'x'; 1024]).unwrap();
+        ws.send(WsMessage::Binary(packed)).await.unwrap();
+        let result =
+            tokio::time::timeout(std::time::Duration::from_secs(3), next_data(&mut ws)).await;
+        running.stop().await;
+        tokio::fs::remove_dir_all(root).await.unwrap();
+        let WsMessage::Close(Some(close)) = result.unwrap() else {
+            panic!("expected protocol fallback");
+        };
+        assert_eq!(u16::from(close.code), 1007);
+    }
+
+    #[tokio::test]
     async fn route_records_sync_across_clients_and_reconnect() {
         let (root, _, running, base) = setup().await;
         let cookie = login(&base).await;
