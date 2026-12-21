@@ -143,6 +143,8 @@ curl http://127.0.0.1:19448/oc/health
 
 A response of `{"ready":true}` means the gateway is connected to the instance. If the launcher reports that the port is in use, check whether a command-line service is already running for the same instance. You can also stop the instance and change its web port.
 
-## Community links
+## Acknowledgments
 
-[LinuxDo](https://linux.do/)
+Thanks to the [LinuxDo](https://linux.do/) community for its support.
+
+Some of our UI designs were inspired by [agy-powertools](https://github.com/WhiteBr1ck/agy-powertools).

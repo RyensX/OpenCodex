@@ -144,6 +144,8 @@ curl http://127.0.0.1:19448/oc/health
 
 返回 `{"ready":true}` 表示网关已接入实例。若启动器提示端口被占用，检查是否已为同一实例启动命令行服务，或在实例停止时为它修改网页端口。
 
-## 友链
+## 鸣谢
 
-[LinuxDo](https://linux.do/)
+[LinuxDo](https://linux.do/) 感谢社区支持
+
+[agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 参考一些优秀的UI设计

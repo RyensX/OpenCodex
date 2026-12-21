@@ -7,6 +7,13 @@ import { t } from './i18n.mjs';
 
 export const USAGE_LOADING = 'enhancements.tokenUsage.badge.loading';
 
+// 只精简标签中的模型名，详情保留原始标识。
+function formatModelName(model) {
+  return model
+    .replace(/^gpt-(?=\d)/i, '')
+    .replace(/-([a-z])/gi, (_, letter) => ' ' + letter.toUpperCase());
+}
+
 // 标签和浮层共用同一份用量及速度，悬停时才构造明细。
 export function renderBadge(view, badge, entry, cost, canQuery) {
   const value = entry.calls ? totals(entry.calls) : entry.live;
@@ -20,6 +27,12 @@ export function renderBadge(view, badge, entry, cost, canQuery) {
       formatCost(cost?.total)
     ].join('  ')
     : t(canQuery && (entry.next < Infinity || entry.pending) ? USAGE_LOADING : 'enhancements.tokenUsage.badge.empty');
+  // 标签沿用详情中的首个模型，实时数据缺少模型时只显示统计文字。
+  const model = value?.models?.[0];
+  if (model) {
+    const label = formatModelName(model);
+    if (badge.dataset.ocUsageModel !== label) badge.dataset.ocUsageModel = label;
+  } else if (badge.dataset?.ocUsageModel) delete badge.dataset.ocUsageModel;
   const display = '  ' + (entry.missingAgents ? '≈ ' : '') + text + (speed ? '  ' + speed : '');
   if (badge.textContent !== display) badge.textContent = display;
   badge.lang = locale();

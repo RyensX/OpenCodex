@@ -85,6 +85,20 @@ export function usageView(schedule) {
   style.dataset.ocFeature = 'token-usage';
   // 保留时间后的两个空格和各项统计之间的两个空格。
   style.textContent = `[data-oc-usage]{white-space:pre}
+    /* 让整个标签与相邻统计文字垂直居中对齐。 */
+    [data-oc-usage-model]{display:inline-flex;align-items:center}
+    [data-oc-usage-model]::before{
+      content:attr(data-oc-usage-model);
+      line-height:1.4;
+      margin-inline-start:0.5em;
+      /* 用主题次级文字色区分模型与统计数字。 */
+      color:var(--color-token-text-secondary, #737373);
+      background:color-mix(in srgb, currentColor 10%, transparent);
+      border-radius:4px;
+      padding:1px 5px;
+      font-size:9.5px;
+      font-weight:600;
+    }
     /* 触屏长按查看详情时，只禁止选中统计文字，保留消息正文的复制能力。 */
     @media (any-pointer: coarse) {
       [data-oc-usage], [data-oc-usage-tooltip], [data-oc-usage-tooltip] * {
