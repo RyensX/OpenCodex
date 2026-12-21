@@ -106,8 +106,10 @@ pub(super) async fn ws(
             locale.text("gateway.sessions.errors.clientIdUnavailable"),
         );
     }
+    // 单帧和完整消息共用上限，避免未分片的大消息被默认的 16 MiB 帧限制拒绝
     upgrade
         .max_message_size(MAX_MESSAGE)
+        .max_frame_size(MAX_MESSAGE)
         .on_upgrade(move |socket| {
             connected(g, id, session, socket, address.ip().to_string(), resume)
         })
