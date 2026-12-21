@@ -19,7 +19,7 @@ export function createSession(id, next, recovery) {
       outbound.delete(seq);
     }
   };
-  let write;
+  let write, flush;
   let offerGzip = recovery && supportsGzip() && new URLSearchParams(location.search).get('oc_plain') !== '1';
   function send(frame) {
     if (closed || (!recovery && (!socket || socket.readyState >= 2))) throw Error(t('browser.connection.disconnected'));
@@ -40,6 +40,7 @@ export function createSession(id, next, recovery) {
   function loseSocket(current, code) {
     if (socket !== current) return;
     socket = undefined;
+    write = flush = undefined;
     online = false;
     if (connectTimer !== undefined) clearTimeout(connectTimer);
     if (ackTimer !== undefined) clearTimeout(ackTimer);
@@ -63,16 +64,33 @@ export function createSession(id, next, recovery) {
     const current = socket = new WebSocket(`${protocol}//${location.host}/oc/events?${query}`);
     // 队列只属于本次连接。即使压缩尚未完成，重连也能从原始队列按序补发
     let gzip = false;
-    let sending = Promise.resolve();
     let receiving = Promise.resolve();
+    // outbound 等待网关确认，unsent 只保留本连接还未交给 WebSocket 的序列化快照
+    const unsent = new Map();
+    async function drain() {
+      for (const [seq, text] of unsent) {
+        const encoded = encodeMessage(text);
+        const data = typeof encoded === 'string' ? encoded : await encoded;
+        if (socket !== current || closed || current.readyState !== 1) return;
+        current.send(data);
+        unsent.delete(seq);
+      }
+    }
     write = (seq, frame) => {
       const text = JSON.stringify({ ...frame, seq, ack: received });
       if (!gzip) return current.send(text);
-      sending = sending.then(async () => {
-        if (socket !== current || closed) return;
-        const data = await encodeMessage(text);
-        if (socket === current && !closed) current.send(data);
-      }).catch(() => current.close());
+      const idle = unsent.size === 0;
+      unsent.set(seq, text);
+      // 同一时间只允许一个发送循环，后来的小消息不能越过正在压缩的大消息
+      if (idle) void drain().catch(() => current.close(4000));
+    };
+    flush = () => {
+      // beforeunload 不能等待压缩完成，主动关闭时按序交付剩余原文
+      for (const text of unsent.values()) {
+        if (current.readyState !== 1) break;
+        current.send(text);
+      }
+      unsent.clear();
     };
     current.onopen = () => {
       if (socket !== current || closed) return;
@@ -184,9 +202,14 @@ export function createSession(id, next, recovery) {
       connect();
     },
     close() {
+      if (closed) return;
       closed = true;
-      rejectPending();
-      socket?.close(1000);
+      try {
+        if (online) flush();
+      } finally {
+        rejectPending();
+        socket?.close(1000);
+      }
     }
   };
 }

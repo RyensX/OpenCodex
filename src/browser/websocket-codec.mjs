@@ -8,15 +8,18 @@ export function supportsGzip() {
     typeof Response === 'function' && typeof TextDecoder === 'function';
 }
 
-export async function encodeMessage(text) {
+// 无需压缩时同步返回原文，避免小消息推迟到下一个微任务
+export function encodeMessage(text) {
   // 一个 UTF-16 码元至多占三个 UTF-8 字节，短控制消息不需要创建 Blob
   if (text.length * 3 < threshold) return text;
   try {
     const source = new Blob([text]);
     if (source.size < threshold || source.size > maxBytes) return text;
     const stream = source.stream().pipeThrough(new CompressionStream('gzip'));
-    const packed = await new Response(stream).arrayBuffer();
-    return packed.byteLength < source.size ? packed : text;
+    return new Response(stream).arrayBuffer().then(
+      packed => packed.byteLength < source.size ? packed : text,
+      () => text
+    );
   } catch {
     return text;
   }

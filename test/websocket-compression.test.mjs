@@ -25,13 +25,18 @@ async function browser(t, overrides = {}) {
   const disconnected = [];
   class Socket {
     frames = [];
+    closes = [];
     readyState = 1;
     constructor(url) {
       this.url = new URL(url);
       socket = this;
     }
-    send(frame) { this.frames.push(frame); }
+    send(frame) {
+      assert.equal(this.readyState, 1);
+      this.frames.push(frame);
+    }
     close(code) {
+      this.closes.push(code);
       this.readyState = 3;
       this.onclose({ code });
     }
@@ -142,7 +147,8 @@ test('gzip 解压后不是 JSON 时，从最后成功接收的位置恢复文本
   assert.deepEqual(page.received, ['first']);
 });
 
-test('压缩期间断线，旧任务不能越过新握手或重复发送', async t => {
+// 暂停压缩结果的返回，确保关闭动作发生在 WebSocket.send 之前
+async function duringCompression(t) {
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
   class DelayedResponse extends Response {
@@ -154,15 +160,96 @@ test('压缩期间断线，旧任务不能越过新握手或重复发送', async
     }
   }
   const page = await browser(t, { Response: DelayedResponse });
+  page.socket.handshake('gzip1');
+  return { page, started: started.promise, release: release.resolve };
+}
+
+test('小消息立即提交，主动关闭不重复发送已提交但未确认的消息', async t => {
+  const { session, socket } = await browser(t);
+  socket.handshake('gzip1');
+  session.send({ value: 'small' });
+  assert.equal(socket.frames.length, 1);
+  session.close();
+  session.close();
+  await settle();
+  assert.deepEqual(socket.frames.map(text => JSON.parse(text).seq), [1]);
+  assert.deepEqual(socket.closes, [1000]);
+});
+
+test('压缩未完成时主动关闭，按序同步发送尚未提交的原文且不重复发送', async t => {
+  const { page, started, release } = await duringCompression(t);
+  const { session, socket } = page;
+  session.send({ value: 'first' });
+  session.send({ value: large });
+  await started;
+  const last = { value: 'last' };
+  session.send(last);
+  last.value = 'changed';
+  assert.equal(socket.frames.length, 1);
+  session.close();
+  assert.equal(socket.frames.length, 3);
+  assert.deepEqual(socket.closes, [1000]);
+  release();
+  await settle();
+  assert.deepEqual(socket.frames.map(text => {
+    const { seq, value } = JSON.parse(text);
+    return [seq, value];
+  }), [[1, 'first'], [2, large], [3, 'last']]);
+  assert.deepEqual(page.disconnected, []);
+});
+
+test('主动关闭不重发已经交给 WebSocket 的压缩消息', async t => {
+  const { session, socket } = await browser(t);
+  socket.handshake('gzip1');
+  session.send({ value: large });
+  await until(() => socket.frames.length);
+  session.close();
+  assert.equal(socket.frames.length, 1);
+  assert.equal(JSON.parse(gunzipSync(socket.frames[0])).value, large);
+});
+
+test('压缩期间离线只在恢复握手后补发，不向原连接强制提交', async t => {
+  const { page, started, release } = await duringCompression(t);
   const old = page.socket;
-  old.handshake('gzip1');
   page.session.send({ value: large });
-  await started.promise;
+  await started;
+  page.session.send({ value: 'last' });
+  page.session.interrupt();
+  assert.deepEqual(old.closes, [4000]);
+  page.session.connect();
+  assert.deepEqual(page.socket.frames, []);
+  page.socket.handshake();
+  release();
+  await settle();
+  assert.deepEqual(old.frames, []);
+  assert.deepEqual(page.socket.frames.map(text => JSON.parse(text).seq), [1, 2]);
+});
+
+test('握手前或连接已开始关闭时不强制发送', async t => {
+  const waiting = await browser(t);
+  waiting.session.send({ value: 'waiting' });
+  waiting.session.close();
+  assert.deepEqual(waiting.socket.frames, []);
+  const { page, started, release } = await duringCompression(t);
+  page.session.send({ value: large });
+  await started;
+  page.socket.readyState = 2;
+  page.session.close();
+  release();
+  await settle();
+  assert.deepEqual(page.socket.frames, []);
+});
+
+test('压缩期间断线，旧任务不能越过新握手或重复发送', async t => {
+  const { page, started, release } = await duringCompression(t);
+  const old = page.socket;
+  page.session.send({ value: large });
+  await started;
   old.close(1007);
   page.session.connect();
   assert.equal(page.socket.url.searchParams.has('codec'), false);
   page.socket.handshake();
-  release.resolve();
+  release();
   await settle();
   assert.deepEqual(old.frames, []);
   assert.deepEqual(page.socket.frames.map(data => JSON.parse(data).seq), [1]);
