@@ -93,31 +93,32 @@ mod integration {
             .unwrap()
             .into()
     }
-    async fn socket(
-        base: &str,
-        cookie: &str,
-        id: &str,
-    ) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>
-    {
-        let mut request = format!("{}/oc/events?client={id}", base.replace("http:", "ws:"))
-            .into_client_request()
-            .unwrap();
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+
+    async fn connect(base: &str, cookie: &str, client_query: &str) -> Socket {
+        let mut request = format!(
+            "{}/oc/events?client={client_query}",
+            base.replace("http:", "ws:")
+        )
+        .into_client_request()
+        .unwrap();
         request
             .headers_mut()
             .insert("origin", base.parse().unwrap());
         request
             .headers_mut()
             .insert("cookie", cookie.parse().unwrap());
-        let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        tokio_tungstenite::connect_async(request).await.unwrap().0
+    }
+    async fn socket(base: &str, cookie: &str, id: &str) -> Socket {
+        let mut ws = connect(base, cookie, id).await;
         ws.next().await.unwrap().unwrap();
         ws.next().await.unwrap().unwrap(); // 初始调度记录快照
         ws
     }
-    async fn next_data(
-        ws: &mut tokio_tungstenite::WebSocketStream<
-            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-        >,
-    ) -> WsMessage {
+    async fn next_data(ws: &mut Socket) -> WsMessage {
         loop {
             let message = ws.next().await.unwrap().unwrap();
             if let WsMessage::Ping(data) = message {
@@ -127,6 +128,90 @@ mod integration {
             }
         }
     }
+    #[tokio::test]
+    async fn gzip_round_trip_and_plain_replay() {
+        use std::io::Read;
+        let (root, _, running, base) = setup().await;
+        let cookie = login(&base).await;
+        let id = uuid::Uuid::new_v4();
+        let mut ws = connect(&base, &cookie, &format!("{id}&resume=0&codec=gzip1")).await;
+        let hello = next_data(&mut ws).await.into_text().unwrap();
+        let hello: Value = serde_json::from_str(&hello).unwrap();
+        assert_eq!(hello["codec"], "gzip1");
+        let generation = hello["generation"].as_str().unwrap();
+        // 首次连接接收设置和路由快照，后续请求只确认这两条消息
+        next_data(&mut ws).await;
+        next_data(&mut ws).await;
+        let body = "会话内容".repeat(1024);
+        let request = json!({"op":"ipc","id":7,"method":"invoke","seq":1,"ack":2,"body":body});
+        let packed = crate::encoding::gzip_if_smaller(request.to_string().as_bytes()).unwrap();
+        ws.send(WsMessage::Binary(packed)).await.unwrap();
+        let ack = next_data(&mut ws).await.into_text().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&ack).unwrap(),
+            json!({"op":"ack","ack":1})
+        );
+        let WsMessage::Binary(data) = next_data(&mut ws).await else {
+            panic!("expected a compressed reply");
+        };
+        let mut reply = String::new();
+        flate2::read::GzDecoder::new(&data[..])
+            .read_to_string(&mut reply)
+            .unwrap();
+        let frame: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(frame["value"]["value"], body);
+        assert_eq!(frame["seq"], 3);
+
+        // 损坏的消息不能推进确认序号，也不能改变重放队列的原始 JSON
+        ws.send(WsMessage::Binary(vec![1, 2, 3].into()))
+            .await
+            .unwrap();
+        let WsMessage::Close(Some(close)) = next_data(&mut ws).await else {
+            panic!("expected close after corrupt gzip");
+        };
+        assert_eq!(u16::from(close.code), 1007);
+        let mut resumed = connect(
+            &base,
+            &cookie,
+            &format!("{id}&resume=2&generation={generation}"),
+        )
+        .await;
+        let ready = next_data(&mut resumed).await.into_text().unwrap();
+        let ready: Value = serde_json::from_str(&ready).unwrap();
+        assert!(ready.get("codec").is_none());
+        assert_eq!(ready["ack"], 1);
+        assert_eq!(ready["generation"], generation);
+        let WsMessage::Text(replay) = next_data(&mut resumed).await else {
+            panic!("expected plain text replay");
+        };
+        assert_eq!(replay.as_str(), reply);
+        resumed.close(None).await.unwrap();
+        running.stop().await;
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn malformed_json_in_gzip_requests_plain_replay() {
+        let (root, _, running, base) = setup().await;
+        let cookie = login(&base).await;
+        let id = uuid::Uuid::new_v4();
+        let mut ws = connect(&base, &cookie, &format!("{id}&resume=0&codec=gzip1")).await;
+        // 跳过握手、设置和路由快照，发送 gzip 校验正确但 JSON 无效的消息
+        for _ in 0..3 {
+            next_data(&mut ws).await;
+        }
+        let packed = crate::encoding::gzip_if_smaller(&[b'x'; 1024]).unwrap();
+        ws.send(WsMessage::Binary(packed)).await.unwrap();
+        let result =
+            tokio::time::timeout(std::time::Duration::from_secs(3), next_data(&mut ws)).await;
+        running.stop().await;
+        tokio::fs::remove_dir_all(root).await.unwrap();
+        let WsMessage::Close(Some(close)) = result.unwrap() else {
+            panic!("expected protocol fallback");
+        };
+        assert_eq!(u16::from(close.code), 1007);
+    }
+
     #[tokio::test]
     async fn route_records_sync_across_clients_and_reconnect() {
         let (root, _, running, base) = setup().await;
@@ -158,20 +243,7 @@ mod integration {
             .await
             .unwrap();
         assert_eq!(running.gateway.routes.lock().await.len(), 1);
-        let mut request = format!(
-            "{}/oc/events?client={}",
-            base.replace("http:", "ws:"),
-            uuid::Uuid::new_v4()
-        )
-        .into_client_request()
-        .unwrap();
-        request
-            .headers_mut()
-            .insert("origin", base.parse().unwrap());
-        request
-            .headers_mut()
-            .insert("cookie", cookie.parse().unwrap());
-        let (mut reconnected, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let mut reconnected = connect(&base, &cookie, &uuid::Uuid::new_v4().to_string()).await;
         reconnected.next().await.unwrap().unwrap();
         let snapshot = next_data(&mut reconnected).await;
         let value: Value = serde_json::from_str(snapshot.to_text().unwrap()).unwrap();

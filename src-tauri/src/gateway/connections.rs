@@ -92,6 +92,7 @@ impl Peer {
 }
 
 pub(super) struct Resume {
+    pub(super) gzip: bool,
     pub(super) generation: Option<Uuid>,
     pub(super) through: u64,
     pub(super) runtime: String,
@@ -248,6 +249,8 @@ impl Gateway {
             let mut claims = self.connections.claims.lock().await;
             let mut peers = self.connections.peers.lock().await;
             let mut used = self.connections.used.lock().await;
+            // 压缩能力属于当前连接，恢复时按新握手重新协商
+            let gzip = resume.as_ref().is_some_and(|r| r.gzip);
             let peer = if let Some(peer) = peers.get_mut(id) {
                 let (Some(state), Some(resume)) = (&mut peer.recovery, resume) else {
                     return Err(Error::message(
@@ -287,7 +290,10 @@ impl Gateway {
             claims.remove(id);
             used.insert(id.into(), session.expires + 120);
             if let Some(recovery) = &peer.recovery {
-                let ready = json!({"op":"session","generation":recovery.generation,"ack":recovery.received});
+                let mut ready = json!({"op":"session","generation":recovery.generation,"ack":recovery.received});
+                if gzip {
+                    ready["codec"] = json!("gzip1");
+                }
                 let _ = tx.send(Message::Text(ready.to_string().into()));
                 for (_, wire) in &recovery.history {
                     let _ = tx.send(Message::Text(wire.clone().into()));

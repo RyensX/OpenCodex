@@ -1,4 +1,5 @@
 import { t } from './i18n.mjs';
+import { decodeMessage, encodeMessage, supportsGzip } from './websocket-codec.mjs';
 
 // 网页会话独立于 WebSocket。恢复握手按原序号补传，已确认的请求不会重复发送。
 export function createSession(id, next, recovery) {
@@ -18,7 +19,8 @@ export function createSession(id, next, recovery) {
       outbound.delete(seq);
     }
   };
-  const write = (seq, frame) => socket.send(JSON.stringify({ ...frame, seq, ack: received }));
+  let write, flush;
+  let offerGzip = recovery && supportsGzip() && new URLSearchParams(location.search).get('oc_plain') !== '1';
   function send(frame) {
     if (closed || (!recovery && (!socket || socket.readyState >= 2))) throw Error(t('browser.connection.disconnected'));
     if (!recovery && online) {
@@ -38,6 +40,7 @@ export function createSession(id, next, recovery) {
   function loseSocket(current, code) {
     if (socket !== current) return;
     socket = undefined;
+    write = flush = undefined;
     online = false;
     if (connectTimer !== undefined) clearTimeout(connectTimer);
     if (ackTimer !== undefined) clearTimeout(ackTimer);
@@ -54,11 +57,43 @@ export function createSession(id, next, recovery) {
     let query = 'client=' + encodeURIComponent(id);
     if (recovery) {
       query += '&resume=' + received;
+      if (offerGzip) query += '&codec=gzip1';
       if (generation) query += '&generation=' + encodeURIComponent(generation);
     }
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const current = socket = new WebSocket(`${protocol}//${location.host}/oc/events?${query}`);
+    // 队列只属于本次连接。即使压缩尚未完成，重连也能从原始队列按序补发
+    let gzip = false;
+    let receiving = Promise.resolve();
+    // outbound 等待网关确认，unsent 只保留本连接还未交给 WebSocket 的序列化快照
+    const unsent = new Map();
+    async function drain() {
+      for (const [seq, text] of unsent) {
+        const encoded = encodeMessage(text);
+        const data = typeof encoded === 'string' ? encoded : await encoded;
+        if (socket !== current || closed || current.readyState !== 1) return;
+        current.send(data);
+        unsent.delete(seq);
+      }
+    }
+    write = (seq, frame) => {
+      const text = JSON.stringify({ ...frame, seq, ack: received });
+      if (!gzip) return current.send(text);
+      const idle = unsent.size === 0;
+      unsent.set(seq, text);
+      // 同一时间只允许一个发送循环，后来的小消息不能越过正在压缩的大消息
+      if (idle) void drain().catch(() => current.close(4000));
+    };
+    flush = () => {
+      // beforeunload 不能等待压缩完成，主动关闭时按序交付剩余原文
+      for (const text of unsent.values()) {
+        if (current.readyState !== 1) break;
+        current.send(text);
+      }
+      unsent.clear();
+    };
     current.onopen = () => {
+      if (socket !== current || closed) return;
       if (recovery) {
         // TCP 握手后还要等待网关确认网页会话。
         connectTimer = setTimeout(() => current.close(), 10000);
@@ -68,10 +103,8 @@ export function createSession(id, next, recovery) {
       for (const frame of outbound.values()) current.send(JSON.stringify(frame));
       outbound.clear();
     };
-    current.onmessage = event => {
-      if (socket !== current) return;
+    const handlePacket = packet => {
       try {
-        const packet = JSON.parse(event.data);
         // 兼容网关旧版发送的裸事件；可恢复会话仍须等确认后才发送队列。
         if (!recovery || (generation == null && !['session', 'frame', 'ack'].includes(packet.op))) {
           void receive(packet).catch(error => fault(error.message));
@@ -80,6 +113,7 @@ export function createSession(id, next, recovery) {
         if (packet.op === 'session') {
           clearTimeout(connectTimer);
           if (reset || (generation && generation !== packet.generation)) replaceSession();
+          gzip = offerGzip && Object.hasOwn(packet, 'codec') && packet.codec === 'gzip1';
           generation = packet.generation;
           acknowledge(packet.ack);
           online = true;
@@ -101,7 +135,39 @@ export function createSession(id, next, recovery) {
         fault(error.message);
       }
     };
-    current.onclose = event => loseSocket(current, event.code);
+    current.onmessage = event => {
+      if (socket !== current || closed) return;
+      if (!gzip) {
+        try {
+          handlePacket(JSON.parse(event.data));
+        } catch (error) {
+          fault(error.message);
+        }
+        return;
+      }
+      // 后到的文本帧也必须排队，防止异步解压期间跳过消息序号
+      receiving = receiving.then(async () => {
+        if (socket !== current || closed) return;
+        const text = typeof event.data === 'string' ? event.data : await decodeMessage(event.data);
+        // 解压成功但 JSON 无效时也不能跳过这一帧，否则后续序号都无法被接收
+        if (socket !== current || closed) return;
+        const packet = JSON.parse(text);
+        if (!packet || typeof packet !== 'object' || Array.isArray(packet)) {
+          throw new TypeError('Invalid WebSocket message');
+        }
+        handlePacket(packet);
+      }).catch(() => {
+        if (socket !== current) return;
+        // 失败帧尚未确认，下次以文本协议重放
+        offerGzip = false;
+        loseSocket(current, 4000);
+        current.close(4000);
+      });
+    };
+    current.onclose = event => {
+      if (socket === current && gzip && event.code === 1007) offerGzip = false;
+      loseSocket(current, event.code);
+    };
   }
   return {
     send,
@@ -136,9 +202,14 @@ export function createSession(id, next, recovery) {
       connect();
     },
     close() {
+      if (closed) return;
       closed = true;
-      rejectPending();
-      socket?.close(1000);
+      try {
+        if (online) flush();
+      } finally {
+        rejectPending();
+        socket?.close(1000);
+      }
     }
   };
 }
