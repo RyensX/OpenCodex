@@ -81,7 +81,22 @@ impl AppState {
 
     async fn apply(&self, app: &tauri::AppHandle, action: &str, p: &Value) -> Result<Value> {
         match action {
-            "connect" => self.connect(instance_id(p)?).await?,
+            "launch" | "connect" => {
+                // 将诊断范围限制在本次操作内，后面的状态快照也会再次查询安装路径。
+                let (result, entries) = crate::launch_log::capture(async {
+                    if action == "launch" {
+                        self.launch(p).await
+                    } else {
+                        self.connect(instance_id(p)?).await?;
+                        Ok(None)
+                    }
+                })
+                .await;
+                self.append_logs(entries).await;
+                if let Some(result) = result? {
+                    return Ok(result);
+                }
+            }
             "disconnect" => {
                 if let Some(result) = self.disconnect(p).await? {
                     return Ok(result);
@@ -95,11 +110,6 @@ impl AppState {
                 }
             }
             "remove" => self.remove(p).await?,
-            "launch" => {
-                if let Some(result) = self.launch(p).await? {
-                    return Ok(result);
-                }
-            }
             "save" => self.save(p).await?,
             "remove-connection" => self.remove_connection(p).await?,
             "open-source" | "open-releases" => {

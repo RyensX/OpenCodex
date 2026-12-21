@@ -5,7 +5,7 @@ use crate::{
     auth,
     config::{self},
     error::{err, Error, Result},
-    gateway,
+    gateway, launch_log,
     locale::Locale,
     process,
 };
@@ -64,6 +64,7 @@ impl AppState {
             instance.port = port;
             process
         } else if !fixture {
+            launch_log::begin(&instance);
             let process = process::find(&instance)?;
             if let Some(port) = process.as_ref().and_then(|p| p.port) {
                 instance.port = port;
@@ -81,6 +82,19 @@ impl AppState {
                 .into_owned()
         };
         let (started_zh, started_en) = (started(Locale::Chinese), started(Locale::English));
+        // 在网关成功日志之前写入进程诊断，保留同一秒内的操作顺序。
+        launch_log::record(|| {
+            let host = if instance.lan { "0.0.0.0" } else { "127.0.0.1" };
+            let addr = format!("{host}:{}", instance.web_port);
+            (
+                format!("正在监听 Web 地址 {addr}，CDP 端口 {}", instance.port),
+                format!("Binding Web address {addr}, CDP port {}", instance.port),
+            )
+        });
+        let entries = launch_log::take();
+        if !entries.is_empty() {
+            self.append_logs(entries).await;
+        }
         let service = gateway::Gateway::start_with_process(
             root,
             config,
@@ -89,7 +103,10 @@ impl AppState {
             self.prices.clone(),
             initial,
         )
-        .await?;
+        .await
+        .inspect_err(|_| {
+            launch_log::failure(|| ("启动 Web 服务".into(), "Starting Web service".into()))
+        })?;
         // 首个实例启动时继续累计；最后一个断开时暂停。
         {
             let mut clock = self.uptime.lock().await;
@@ -220,6 +237,7 @@ impl AppState {
             let store = self.store.lock().await;
             (store.instance(id)?, store.config.language.resolve())
         };
+        launch_log::begin(&instance);
         let launch = if let Some(existing) = process::find(&instance)? {
             if let Some(port) = existing.port {
                 (port, Some(existing))

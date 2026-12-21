@@ -1,6 +1,7 @@
 use crate::{
     config::Instance,
     error::{err, Error, Result},
+    launch_log as log,
 };
 use serde::{Deserialize, Serialize};
 use std::process::{Command, Stdio};
@@ -69,10 +70,32 @@ pub fn select<'a>(rows: &'a [Process], i: &Instance) -> Result<Option<&'a Proces
     windows::select(rows, i)
 }
 pub fn find(i: &Instance) -> Result<Option<Process>> {
-    Ok(select(&list()?, i)?.cloned())
+    let found = select(&list()?, i)?.cloned();
+    log::record(|| match &found {
+        Some(p) => {
+            let port = p.port.map(|n| n.to_string()).unwrap_or_else(|| "-".into());
+            let exe = log::path(&p.executable);
+            (
+                format!("找到进程 PID {}，CDP 端口 {port}，{exe}", p.pid),
+                format!("Found PID {}, CDP port {port}, {exe}", p.pid),
+            )
+        }
+        None => (
+            "未找到匹配的桌面进程".into(),
+            "No matching desktop process".into(),
+        ),
+    });
+    Ok(found)
 }
 pub fn executable(i: &Instance) -> Result<String> {
     if !i.executable.is_empty() {
+        log::record(|| {
+            let path = log::path(&i.executable);
+            (
+                format!("检查指定路径 {path}"),
+                format!("Checking selected path {path}"),
+            )
+        });
         #[cfg(windows)]
         return windows::configured(std::path::Path::new(&i.executable));
         #[cfg(not(windows))]
@@ -194,9 +217,17 @@ pub fn launch(i: &Instance) -> Result<()> {
 }
 fn spawn_instance(i: &Instance) -> Result<()> {
     let probe = std::net::TcpListener::bind(("127.0.0.1", i.port))
+        .inspect_err(|error| log::port_failure(i.port, error))
         .map_err(|_| Error::message("process.errors.cdpPortInUse"))?;
     drop(probe);
-    let mut cmd = Command::new(executable(i)?);
+    log::record(|| {
+        (
+            format!("CDP 端口 {} 可用，查找桌面程序", i.port),
+            format!("CDP port {} available, locating desktop app", i.port),
+        )
+    });
+    let executable = executable(i)?;
+    let mut cmd = Command::new(&executable);
     cmd.args([
         "--remote-debugging-address=127.0.0.1",
         &format!("--remote-debugging-port={}", i.port),
@@ -206,12 +237,40 @@ fn spawn_instance(i: &Instance) -> Result<()> {
     .stdout(Stdio::null())
     .stderr(Stdio::null());
     if i.kind == "custom" {
-        std::fs::create_dir_all(&i.profile).map_err(err)?;
-        std::fs::create_dir_all(&i.home).map_err(err)?;
+        std::fs::create_dir_all(&i.profile)
+            .inspect_err(|_| log::directory_failure(&i.profile))
+            .map_err(err)?;
+        std::fs::create_dir_all(&i.home)
+            .inspect_err(|_| log::directory_failure(&i.home))
+            .map_err(err)?;
         cmd.arg(format!("--user-data-dir={}", i.profile))
             .env("CODEX_HOME", &i.home);
     }
-    let mut child = cmd.spawn().map_err(err)?;
+    log::record(|| {
+        let path = log::path(&executable);
+        (
+            format!("正在创建进程 {path}"),
+            format!("Starting process {path}"),
+        )
+    });
+    let mut child = cmd
+        .spawn()
+        .inspect_err(|_| {
+            log::failure(|| {
+                let path = log::path(&executable);
+                (
+                    format!("创建进程 {path} "),
+                    format!("Starting process {path}"),
+                )
+            })
+        })
+        .map_err(err)?;
+    log::record(|| {
+        (
+            format!("进程已创建，PID {}", child.id()),
+            format!("Process started, PID {}", child.id()),
+        )
+    });
     std::thread::spawn(move || {
         let _ = child.wait();
     });
@@ -278,11 +337,35 @@ pub async fn restart(i: &Instance, expected: Process) -> Result<u16> {
     }
     // 对话框确认后仍复核进程身份；只正常退出，不强杀。
     let probe = std::net::TcpListener::bind(("127.0.0.1", i.port))
+        .inspect_err(|error| log::port_failure(i.port, error))
         .map_err(|_| Error::message("process.errors.restartPortInUse"))?;
     drop(probe);
-    close(&expected).await?;
+    log::record(|| {
+        (
+            format!("请求关闭进程 PID {}", expected.pid),
+            format!("Requesting shutdown of PID {}", expected.pid),
+        )
+    });
+    close(&expected).await.inspect_err(|_| {
+        log::failure(|| {
+            (
+                format!("关闭进程 PID {} ", expected.pid),
+                format!("Closing PID {}", expected.pid),
+            )
+        })
+    })?;
+    log::record(|| {
+        (
+            format!("已发送关闭请求，等待 PID {} 退出", expected.pid),
+            format!(
+                "Shutdown requested, waiting for PID {} to exit",
+                expected.pid
+            ),
+        )
+    });
     for attempt in 1..=100 {
         // 退出中的主进程或渲染进程可能短暂无法读取；只有完整快照才能决定是否启动。
+        log::clear_failure();
         match after_close(list(), i, &expected, cfg!(windows) && attempt < 100)? {
             RestartStep::Connect(port) => return Ok(port),
             RestartStep::Launch => {

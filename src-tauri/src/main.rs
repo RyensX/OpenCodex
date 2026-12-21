@@ -12,6 +12,7 @@ mod enhancements;
 mod error;
 mod gateway;
 mod headless;
+mod launch_log;
 mod locale;
 mod network;
 mod process;

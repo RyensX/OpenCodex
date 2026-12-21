@@ -1,5 +1,6 @@
 use super::Process;
 use crate::error::{err, Error, Result};
+use crate::launch_log as log;
 use std::path::Path;
 #[cfg(windows)]
 use std::{path::PathBuf, process::Command};
@@ -57,10 +58,19 @@ fn is_desktop(path: &Path) -> Result<bool> {
             "process.windows.errors.invalidExecutablePath",
         ))?
         .join("resources");
-    match std::fs::metadata(resources) {
+    match std::fs::metadata(&resources) {
         Ok(meta) => Ok(meta.is_dir()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(err(e)),
+        Err(e) => {
+            log::failure(|| {
+                let path = log::path(&resources);
+                (
+                    format!("读取安装目录 {path}"),
+                    format!("Reading installation directory {path}"),
+                )
+            });
+            Err(err(e))
+        }
     }
 }
 // 已按进程名筛选过候选项，缺失或截断的映像路径不能作为进程不存在的依据。
@@ -83,7 +93,17 @@ pub(super) fn configured(path: &Path) -> Result<String> {
             "process.windows.errors.selectInstalledClient",
         ));
     }
-    let resolved = dunce::canonicalize(path).map_err(err)?;
+    let resolved = dunce::canonicalize(path)
+        .inspect_err(|_| {
+            log::failure(|| {
+                let path = log::path(path);
+                (
+                    format!("解析路径 {path} "),
+                    format!("Resolving path {path}"),
+                )
+            })
+        })
+        .map_err(err)?;
     if !is_desktop(&resolved)? {
         return Err(Error::message("process.windows.errors.unrecognizedClient"));
     }
@@ -197,7 +217,16 @@ pub fn list() -> Result<Vec<Process>> {
         let Some(p) = system.process(pid) else {
             continue;
         };
-        let Some((image, started)) = process_image(pid.as_u32())? else {
+        let Some((image, started)) = process_image(pid.as_u32()).inspect_err(|_| {
+            log::failure(|| {
+                let pid = pid.as_u32();
+                (
+                    format!("读取进程信息 PID {pid}"),
+                    format!("Reading process information for PID {pid}"),
+                )
+            })
+        })?
+        else {
             continue;
         };
         let Some(exe) = candidate_desktop(Some(&image))? else {
@@ -348,6 +377,12 @@ pub(super) fn system_command(name: &str) -> Result<Command> {
 #[cfg(windows)]
 pub(super) fn executable() -> Result<String> {
     if let Some(path) = running_executable(list()?)? {
+        log::record(|| {
+            (
+                "使用运行中实例的安装路径".into(),
+                "Using installation path from running instance".into(),
+            )
+        });
         return Ok(path);
     }
     for (env, prefix) in [("LOCALAPPDATA", "Programs"), ("ProgramFiles", "")] {
@@ -358,6 +393,12 @@ pub(super) fn executable() -> Result<String> {
                     .join(name)
                     .join(format!("{name}.exe"));
                 if path.is_file() && is_desktop(&path)? {
+                    log::record(|| {
+                        (
+                            format!("在 {env} 下找到桌面程序"),
+                            format!("Found desktop app under {env}"),
+                        )
+                    });
                     return Ok(path.display().to_string());
                 }
             }
@@ -373,6 +414,12 @@ pub(super) fn executable() -> Result<String> {
                 ForEach-Object { if ($_.Executable) { Join-Path $dir $_.Executable } }
         }
     "#;
+    log::record(|| {
+        (
+            "通过 PowerShell 查询 Microsoft Store 应用".into(),
+            "Querying Microsoft Store apps via PowerShell".into(),
+        )
+    });
     let output = system_command(r"WindowsPowerShell\v1.0\powershell.exe")?
         .args([
             "-NoLogo",
@@ -382,13 +429,34 @@ pub(super) fn executable() -> Result<String> {
             MANIFEST_ENTRIES,
         ])
         .output()
+        .inspect_err(|_| {
+            log::failure(|| {
+                (
+                    "执行 PowerShell 商店查询".into(),
+                    "Running PowerShell Store query".into(),
+                )
+            })
+        })
         .map_err(err)?;
+    log::record(|| {
+        let status = output.status;
+        (
+            format!("PowerShell 商店查询结果：{status}"),
+            format!("PowerShell Store query: {status}"),
+        )
+    });
     if output.status.success() {
         for path in String::from_utf8_lossy(&output.stdout)
             .lines()
             .map(Path::new)
         {
             if path.is_file() && is_desktop(path)? {
+                log::record(|| {
+                    (
+                        "已找到 Microsoft Store 安装版本".into(),
+                        "Found Microsoft Store installation".into(),
+                    )
+                });
                 return Ok(path.display().to_string());
             }
         }

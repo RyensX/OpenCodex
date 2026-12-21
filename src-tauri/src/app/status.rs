@@ -72,6 +72,10 @@ impl AppState {
     pub(super) async fn collect_diagnostics(&self, entry: &RuntimeEntry) {
         let entries =
             std::mem::take(&mut *entry.service.gateway.attachment.diagnostics.write().await);
+        self.append_logs(entries).await;
+    }
+
+    pub(super) async fn append_logs(&self, entries: Vec<Value>) {
         let mut logs = self.logs.lock().await;
         logs.extend(entries);
         logs.sort_by_key(|entry| entry["time"].as_u64().unwrap_or(0));
