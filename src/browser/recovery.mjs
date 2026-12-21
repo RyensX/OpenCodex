@@ -85,27 +85,47 @@ export function recovery(emit, connect) {
     if (document.hidden) cancelRetry();
     else void retry();
   }
+  // 网络恢复时宿主可能仍在初始化。短暂断线期间保留宿主状态，优先显示网络提示。
+  let showHostNotice;
+  function renderHostStatus() {
+    if (closed || reconnecting || authRequired) return;
+    if (showHostNotice) return showHostNotice();
+    panel?.remove();
+    panel = undefined;
+  }
+  function fault(message, action) {
+    if (authRequired || reconnecting) return;
+    notice('browser.connection.setupFailed', action ? 'browser.connection.retryNow' : '', action, { error: message });
+  }
   document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener('online', visibilityChanged);
   return {
     ready() { if (expected && expected !== '/') queueMicrotask(() => emit({ type: 'navigate-to-route', path: expected })); },
     route(path) { if (!valid(path) || (expected && expected !== path)) return; expected = null; sessionStorage.setItem(storageKey, path); },
-    connected() {
+    connected(rebuild) {
       reconnecting = false;
       delay = 500;
       cancelRetry();
-      panel?.remove();
-      panel = undefined;
+      if (rebuild) showHostNotice = undefined;
+      renderHostStatus();
     },
-    restoring() { notice('browser.connection.restoring', ''); },
+    restoring() {
+      showHostNotice = () => notice('browser.connection.restoring', '');
+      renderHostStatus();
+    },
+    restored() {
+      showHostNotice = undefined;
+      renderHostStatus();
+    },
+    restoreFailed(message, action) {
+      showHostNotice = () => fault(message, action);
+      renderHostStatus();
+    },
     disconnected() {
       reconnecting = true;
       scheduleRetry();
     },
-    fault(message, action) {
-      if (authRequired) return;
-      if (!reconnecting) notice('browser.connection.setupFailed', action ? 'browser.connection.retryNow' : '', action, { error: message });
-    },
+    fault,
     dispose() {
       closed = true;
       removeLanguageListener();

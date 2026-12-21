@@ -61,7 +61,7 @@ const effects = enhancements(
 );
 const transport = createSession(id, next, {
   connected(rebuild) {
-    session.connected();
+    session.connected(rebuild);
     if (rebuild) void restoreHost();
   }
 });
@@ -99,17 +99,19 @@ transport.listen(
 
 async function restoreHost() {
   if (!globalThis.__ocConnectAppHost) {
-    session.fault(t('browser.connection.cannotRestoreHost'));
+    session.restoreFailed(t('browser.connection.cannotRestoreHost'));
     return;
   }
   // 宿主重新附着时，由官方初始化入口在原页面建立新的 RPC 和服务引用。
+  const generation = transport.generation;
   session.restoring();
-  ports.reset();
   try {
+    ports.reset();
     await globalThis.__ocConnectAppHost();
-    if (transport.readyState === 1) session.connected();
+    // 连续换代时，旧宿主的初始化结果不能覆盖当前会话的提示。
+    if (transport.generation === generation) session.restored();
   } catch (error) {
-    if (transport.readyState === 1) session.fault(error.message, restoreHost);
+    if (transport.generation === generation) session.restoreFailed(error.message, restoreHost);
   }
 }
 globalThis.__ocRequire = (name) => {

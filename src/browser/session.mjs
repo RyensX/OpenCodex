@@ -1,13 +1,16 @@
 import { t } from './i18n.mjs';
 import { decodeMessage, encodeMessage, supportsGzip } from './websocket-codec.mjs';
 
+// 只标记会话换代取消的请求，普通断线和宿主返回的错误仍按原流程处理。
+export class SessionReplacedError extends Error {}
+
 // 网页会话独立于 WebSocket。恢复握手按原序号补传，已确认的请求不会重复发送。
 export function createSession(id, next, recovery) {
   const pending = new Map(), outbound = new Map();
   let socket, receive, fault, disconnected, generation, ackTimer, connectTimer;
   let received = 0, sent = 0, acknowledged = 0, online = false, closed = false, reset = false;
-  const rejectPending = () => {
-    for (const request of pending.values()) request.reject(Error(t('browser.connection.sessionDisconnected')));
+  const rejectPending = (ErrorType = Error) => {
+    for (const request of pending.values()) request.reject(new ErrorType(t('browser.connection.sessionDisconnected')));
     pending.clear();
     outbound.clear();
   };
@@ -35,7 +38,7 @@ export function createSession(id, next, recovery) {
     reset = generation != null || reset;
     generation = undefined;
     received = sent = acknowledged = 0;
-    rejectPending();
+    rejectPending(SessionReplacedError);
   }
   function loseSocket(current, code) {
     if (socket !== current) return;
