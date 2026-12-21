@@ -122,10 +122,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build ad-hoc signed DMG installers
-        run: |
-          pnpm run build:web
-          # 使用 Tauri 从根目录生成当前架构的应用与安装包。
-          node scripts/package.mjs --bundles app,dmg --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+        run: pnpm run launcher:dist:mac
 
       - name: Verify macOS signatures
         shell: bash
@@ -180,7 +177,7 @@ jobs:
           pnpm test
 
       - name: Build NSIS installer
-        run: pnpm run pack
+        run: pnpm run launcher:dist:win
 
       - name: Verify installed Windows gateway
         shell: pwsh

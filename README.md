@@ -103,22 +103,25 @@ Set a separate access password for each instance and use a network whose access 
 
 ## Development and builds
 
-Start the launcher in development mode:
+Install dependencies and start the launcher in development mode.
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm run dev
+pnpm run launcher:dev
 ```
 
-Run checks and tests, then package the app for the current platform:
+Run `pnpm run check` and `pnpm test` before packaging. Run each command on its corresponding OS. Paths below are relative to `src-tauri/target/release/`.
 
-```bash
-pnpm run check
-pnpm test
-pnpm run pack
-```
+| Command | Output |
+| --- | --- |
+| `pnpm run launcher:pack:mac` | `bundle/macos/OpenCodex.app` |
+| `pnpm run launcher:dist:mac` | Ad-hoc signed app in `bundle/macos/` and native DMG in `bundle/dmg/` |
+| `pnpm run launcher:pack:win` | Executable at `opencodex.exe` |
+| `pnpm run launcher:dist:win` | NSIS installer in `bundle/nsis/` |
 
-The macOS app is written to `src-tauri/target/release/bundle/macos/OpenCodex.app`. The Windows installer is written to `src-tauri/target/release/bundle/nsis/`.
+For a specific Mac architecture, run `pnpm run launcher:dist:mac:arm64` or `pnpm run launcher:dist:mac:x64`. Use `pnpm run launcher:dist:mac:all` to build both DMGs in sequence. Install the corresponding Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. Each DMG goes to `src-tauri/target/<rust-target>/release/bundle/dmg/`.
+
+The macOS distribution commands skip Finder window customization. The existing `pnpm run pack` and `pnpm run build` commands still produce an app on macOS and an NSIS installer on Windows.
 
 ## FAQ
 

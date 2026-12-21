@@ -104,22 +104,25 @@ OpenCodex带有一些增强Codex体验的增强功能，可以看看有没有你
 
 ## 调试&构建
 
-本地调试：
+安装依赖并启动本地调试。
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm run dev
+pnpm run launcher:dev
 ```
 
-检查、测试并打包当前平台的应用：
+打包前可执行 `pnpm run check` 和 `pnpm test`。请在对应系统上运行以下命令，产物路径相对于 `src-tauri/target/release/`。
 
-```bash
-pnpm run check
-pnpm test
-pnpm run pack
-```
+| 命令 | 产物 |
+| --- | --- |
+| `pnpm run launcher:pack:mac` | `bundle/macos/OpenCodex.app` |
+| `pnpm run launcher:dist:mac` | 临时签名的应用和当前架构的 DMG，安装包位于 `bundle/dmg/` |
+| `pnpm run launcher:pack:win` | 可执行文件 `opencodex.exe` |
+| `pnpm run launcher:dist:win` | `bundle/nsis/` 下的 NSIS 安装包 |
 
-macOS 产物位于 `src-tauri/target/release/bundle/macos/OpenCodex.app`，Windows 安装程序位于 `src-tauri/target/release/bundle/nsis/`。
+在 Mac 上可用 `pnpm run launcher:dist:mac:arm64` 或 `pnpm run launcher:dist:mac:x64` 指定架构。执行 `pnpm run launcher:dist:mac:all` 会依次生成两份独立的 DMG。可用 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 安装对应的 Rust 编译目标。安装包分别位于 `src-tauri/target/<rust-target>/release/bundle/dmg/`。
+
+macOS 的 dist 命令会跳过 Finder 窗口布局设置。原有的 `pnpm run pack` 和 `pnpm run build` 在 macOS 上仍生成应用，在 Windows 上仍生成 NSIS 安装包。
 
 ## 常见问题
 
