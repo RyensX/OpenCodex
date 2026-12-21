@@ -15,6 +15,7 @@ export function mountRenderer(ipc, codecFactory, marker) {
   function createClient(id) {
     let next = 0, ended = false;
     const portIds = new WeakMap(), nativePorts = new Map(), remoteEnds = new Map(), listeners = new Map(), owned = new Set();
+    const attachedPorts = new WeakSet();
     function observe(port, key) {
       portIds.set(port, key); nativePorts.set(key, port);
       const listener = event => notify(id, { op: 'port', key, body: codec.pack(event.data), transfers: event.ports.map(register) });
@@ -34,7 +35,13 @@ export function mountRenderer(ipc, codecFactory, marker) {
         if (frame.op === 'port') { const port = nativePorts.get(frame.key); if (!port) throw Error('未知网页端口'); port.postMessage(codec.unpack(frame.body), (frame.transfers || []).map(lookup)); return; }
         const args = codec.unpack(frame.body);
         if (frame.channel === 'codex_desktop:connect-app-host' && frame.method === 'postMessage') {
-          window.postMessage({ marker, action: 'attach', client: id }, location.origin, args[1]); return codec.pack(undefined);
+          // 同一端口只转交一次。重放挂载请求时保留原 RPC 连接，新端口仍可正常接管。
+          const [port] = args[1];
+          if (!attachedPorts.has(port)) {
+            window.postMessage({ marker, action: 'attach', client: id }, location.origin, args[1]);
+            attachedPorts.add(port);
+          }
+          return codec.pack(undefined);
         }
         if (frame.channel === 'codex_desktop:app-server-window-ready' || (frame.channel === 'codex_desktop:message-from-view' && args[0]?.type === 'ready')) return codec.pack(undefined);
         if (!['send','sendSync','invoke','postMessage'].includes(frame.method)) throw Error('不支持的 IPC 调用方式');
