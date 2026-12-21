@@ -40,6 +40,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSLocale", "NSString", "NSProcessInfo"] }
 
 [target."cfg(windows)".dependencies]
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_System_Console", "Win32_System_Threading", "Win32_System_RestartManager"] }
 same-file = "1"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }

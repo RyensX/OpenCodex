@@ -464,6 +464,118 @@ pub(super) fn executable() -> Result<String> {
     Err(Error::message("process.windows.errors.executableNotFound"))
 }
 
+// 仅在直接启动被拒后查询当前用户的包清单。未匹配时保留原来的创建进程错误。
+#[cfg(windows)]
+pub(super) fn activate_store_app(executable: &str, cdp_args: &[&str]) -> Option<Result<()>> {
+    if !Path::new(executable)
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+    {
+        return None;
+    }
+    // 同一包可能声明多个应用，只使用与本次启动路径一致的入口。路径通过环境变量传递。
+    const FIND_AUMID: &str = r#"
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        foreach ($pkg in (Get-AppxPackage -Name 'OpenAI.*')) {
+            $manifest = Get-AppxPackageManifest -Package $pkg.PackageFullName
+            foreach ($app in $manifest.Package.Applications.Application) {
+                if ($app.Executable -and (Join-Path $pkg.InstallLocation $app.Executable) -eq $env:OPENCODEX_STORE_EXE) {
+                    $pkg.PackageFamilyName + '!' + $app.Id
+                    exit 0
+                }
+            }
+        }
+    "#;
+    log::record(|| {
+        (
+            "直接启动被拒绝（os error 5），正在匹配商店应用入口".into(),
+            "Direct launch denied (os error 5), looking up Store app entry".into(),
+        )
+    });
+    let output = system_command(r"WindowsPowerShell\v1.0\powershell.exe")
+        .ok()?
+        .env("OPENCODEX_STORE_EXE", executable)
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            FIND_AUMID,
+        ])
+        .output()
+        .ok()?;
+    let id = String::from_utf8_lossy(&output.stdout);
+    let id = id.trim();
+    if !output.status.success() || id.is_empty() {
+        log::record(|| {
+            (
+                format!("未匹配商店应用入口（{}）", output.status),
+                format!("No matching Store app entry ({})", output.status),
+            )
+        });
+        return None;
+    }
+
+    log::record(|| {
+        (
+            format!("通过 Windows 激活商店应用 {id}"),
+            format!("Activating Store app {id} via Windows"),
+        )
+    });
+    // 这里只传递两个不含空格的 CDP 参数。是否接入成功仍由原有的进程与端口发现流程判断。
+    Some(match activate_application(id, &cdp_args.join(" ")) {
+        Ok(pid) => {
+            log::record(|| {
+                (
+                    format!("商店应用已激活，PID {pid}，等待 CDP 连接"),
+                    format!("Store app activated, PID {pid}, waiting for CDP"),
+                )
+            });
+            Ok(())
+        }
+        Err(error) => {
+            log::failure(|| ("激活商店应用".into(), "Activating Store app".into()));
+            Err(err(error))
+        }
+    })
+}
+
+#[cfg(windows)]
+fn activate_application(id: &str, args: &str) -> windows::core::Result<u32> {
+    use windows::{
+        core::HSTRING,
+        Win32::{
+            Foundation::RPC_E_CHANGED_MODE,
+            System::Com::{
+                CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_LOCAL_SERVER,
+                COINIT_MULTITHREADED,
+            },
+            UI::Shell::{ApplicationActivationManager, IApplicationActivationManager, AO_NONE},
+        },
+    };
+
+    // 当前线程可能已由宿主初始化为 STA，沿用已有的 COM 模型，仅配对释放本次成功的初始化。
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if init != RPC_E_CHANGED_MODE {
+            init.ok()?;
+        }
+        let result = CoCreateInstance::<_, IApplicationActivationManager>(
+            &ApplicationActivationManager,
+            None,
+            CLSCTX_LOCAL_SERVER,
+        )
+        .and_then(|manager| {
+            manager.ActivateApplication(&HSTRING::from(id), &HSTRING::from(args), AO_NONE)
+        });
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

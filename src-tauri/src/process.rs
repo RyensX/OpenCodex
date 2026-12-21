@@ -228,14 +228,13 @@ fn spawn_instance(i: &Instance) -> Result<()> {
     });
     let executable = executable(i)?;
     let mut cmd = Command::new(&executable);
-    cmd.args([
-        "--remote-debugging-address=127.0.0.1",
-        &format!("--remote-debugging-port={}", i.port),
-    ])
-    .env_remove("CODEX_HOME")
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
+    let port_arg = format!("--remote-debugging-port={}", i.port);
+    let cdp_args = ["--remote-debugging-address=127.0.0.1", &port_arg];
+    cmd.args(cdp_args)
+        .env_remove("CODEX_HOME")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     if i.kind == "custom" {
         std::fs::create_dir_all(&i.profile)
             .inspect_err(|_| log::directory_failure(&i.profile))
@@ -253,8 +252,17 @@ fn spawn_instance(i: &Instance) -> Result<()> {
             format!("Starting process {path}"),
         )
     });
-    let mut child = cmd
-        .spawn()
+    let child = cmd.spawn();
+    // 商店激活无法指定独立的 CODEX_HOME，仅默认实例在直接启动被拒时尝试。
+    #[cfg(windows)]
+    if let Err(error) = &child {
+        if i.kind == "daily" && error.raw_os_error() == Some(5) {
+            if let Some(result) = windows::activate_store_app(&executable, &cdp_args) {
+                return result;
+            }
+        }
+    }
+    let mut child = child
         .inspect_err(|_| {
             log::failure(|| {
                 let path = log::path(&executable);
