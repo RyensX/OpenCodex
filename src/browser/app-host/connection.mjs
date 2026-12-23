@@ -1,0 +1,115 @@
+import { SessionReplacedError } from '../session.mjs';
+import { t } from '../i18n.mjs';
+import { createBindings } from './bindings.mjs';
+import { callAt, discoverRuntime, forwardingTarget } from './runtime.mjs';
+
+export const appHostChannel = 'codex_desktop:connect-app-host';
+
+// 官方页面和桌面各自拥有独立的 RPC Session。网页端口始终留在本地，只有桌面端口经过网关。
+export function createAppHost({ transport, ports, session }) {
+  let runtime, bindings, page, pagePort, desktop, payload, attempt = 0;
+  let paused, resume, failure;
+
+  // 只暂停尚未交给 RPC 的新调用。旧会话的在途请求由原端口结束通知取消。
+  function pause() {
+    if (!paused) paused = new Promise(resolve => { resume = resolve; });
+  }
+  function unblock() {
+    resume?.();
+    paused = resume = undefined;
+  }
+  async function current() {
+    while (paused) await paused;
+    if (failure) throw failure;
+    return desktop.services;
+  }
+
+  function transfer(args) {
+    return transport.request({
+      op: 'ipc', method: 'postMessage', channel: appHostChannel, body: ports.codec.pack(args)
+    });
+  }
+
+  async function attach(version) {
+    const { Target, open } = runtime;
+    const pair = new MessageChannel();
+    const callbacks = forwardingTarget(Target, (path, args) => callAt(page.services, path, args));
+    class Local extends Target {
+      get services() { return callbacks; }
+    }
+    const remote = open(pair.port1, new Local());
+    ports.appHost(pair.port2);
+    await transfer([payload, [pair.port2]]);
+    const services = await remote.services;
+    if (version !== attempt) {
+      services[Symbol.dispose]?.();
+      throw new SessionReplacedError(t('browser.connection.sessionDisconnected'));
+    }
+    desktop = { remote, services };
+    failure = undefined;
+    if (transport.readyState === 1) unblock();
+  }
+
+  async function connect(args) {
+    // preload 的早期端口先于页面模块创建，沿用原有 IPC 转交方式。
+    if (document.readyState === 'loading' && !document.querySelector('script[type="module"]'))
+      return transfer(args);
+    runtime ??= await discoverRuntime();
+    payload = args[0];
+    pagePort = args[1][0];
+    const version = ++attempt;
+    await attach(version);
+    if (version === attempt) startPage();
+  }
+
+  function startPage() {
+    const { Target, Stub, open } = runtime;
+    bindings = createBindings(runtime, current);
+    const services = Object.fromEntries(Object.entries(desktop.services).map(([name, value]) => [
+      name, value instanceof Stub
+        ? forwardingTarget(Target, (path, params) => bindings.invoke([name, ...path], params))
+        : value
+    ]));
+    class Browser extends Target {
+      get services() { return services; }
+    }
+    page = open(pagePort, new Browser());
+  }
+
+  async function restore() {
+    const version = ++attempt;
+    session.restoring();
+    pause();
+    ports.reset();
+    desktop?.services[Symbol.dispose]?.();
+    desktop = undefined;
+    try {
+      await attach(version);
+      if (page) await bindings.restore(desktop.services);
+      else startPage();
+      if (version === attempt) session.restored();
+    } catch (error) {
+      if (version !== attempt || error instanceof SessionReplacedError) return;
+      failure = error;
+      unblock();
+      session.restoreFailed(error.message, restore);
+    }
+  }
+
+  return {
+    connect,
+    disconnected: pause,
+    connected(rebuild) {
+      if (rebuild && pagePort) void restore();
+      else if (desktop) unblock();
+    },
+    dispose() {
+      attempt++;
+      failure = new SessionReplacedError(t('browser.connection.sessionDisconnected'));
+      unblock();
+      bindings?.dispose();
+      page?.[Symbol.dispose]();
+      desktop?.remote[Symbol.dispose]();
+    }
+  };
+}

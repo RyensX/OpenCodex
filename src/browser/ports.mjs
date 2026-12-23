@@ -60,7 +60,7 @@ export function createPorts({ next, effects, send, fault }) {
       appHost = undefined;
     },
     reset() {
-      // 旧 RPC 等待中的调用需要收到端口结束通知，新的服务引用由官方入口重新创建。
+      // 仅结束旧的下游 RPC，页面侧端口由服务代理持有。
       appHost?.postMessage(null);
       this.dispose();
     }

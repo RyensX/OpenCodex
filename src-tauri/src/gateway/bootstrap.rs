@@ -49,7 +49,7 @@ pub(super) fn adapt_web_script(source: &[u8]) -> Option<Vec<u8>> {
             .map(|p| (Regex::new(&p.pattern).unwrap(), p.replacement))
             .collect()
     });
-    let mut current = expose_host_initializer(source);
+    let mut current: Option<Vec<u8>> = None;
     for (pattern, replacement) in PATCHES.iter() {
         let input = current.as_deref().unwrap_or(source);
         if let std::borrow::Cow::Owned(output) = pattern.replace_all(input, replacement.as_bytes())
@@ -58,30 +58,6 @@ pub(super) fn adapt_web_script(source: &[u8]) -> Option<Vec<u8>> {
         }
     }
     current
-}
-
-// 记录官方宿主初始化函数，换代后可在原页面重新调用。按能力识别，不依赖 chunk 的文件名。
-pub(super) fn expose_host_initializer(source: &[u8]) -> Option<Vec<u8>> {
-    static HOST_INIT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(concat!(
-            r"(async\s+function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(\s*\)\s*\{)",
-            r"(\s*(?:\(0,\s*)?[a-zA-Z0-9_$]+\.setAppHost\)?\s*\()"
-        ))
-        .unwrap()
-    });
-    let captures = HOST_INIT.captures(source)?;
-    let end = captures.get(0)?.end();
-    if !source[end..source.len().min(end + 512)]
-        .windows(b".setAppServices".len())
-        .any(|part| part == b".setAppServices")
-    {
-        return None;
-    }
-    Some(
-        HOST_INIT
-            .replace(source, &b"${1}globalThis.__ocConnectAppHost=${2};${3}"[..])
-            .into_owned(),
-    )
 }
 
 impl Gateway {

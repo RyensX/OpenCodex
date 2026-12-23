@@ -1,5 +1,8 @@
+import { appHostChannel } from './app-host/connection.mjs';
+
 // 消息适配保留窗口拦截、增强转换和同步 IPC 的执行次序。
 export function createMessages({
+  appHost,
   effects,
   session,
   windows,
@@ -37,8 +40,8 @@ export function createMessages({
         return request(method, channel, [transformed.message, ...args.slice(1)], false, true);
       });
     }
-    if (method === 'postMessage' && channel === 'codex_desktop:connect-app-host')
-      ports.appHost(args[1]?.[0]);
+    if (method === 'postMessage' && channel === appHostChannel)
+      return appHost.connect(args);
     const frame = { op: 'ipc', method, channel, body: codec.pack(args) };
     if (sync) {
       const xhr = new XMLHttpRequest();

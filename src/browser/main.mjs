@@ -9,6 +9,7 @@ import { installAuthMenu } from './auth-menu.mjs';
 import { createSession } from './session.mjs';
 import { createPorts } from './ports.mjs';
 import { createIpc } from './ipc.mjs';
+import { createAppHost } from './app-host/connection.mjs';
 import { createMessages } from './messages.mjs';
 
 function installTabBranding() {
@@ -62,7 +63,7 @@ const effects = enhancements(
 const transport = createSession(id, next, {
   connected(rebuild) {
     session.connected(rebuild);
-    if (rebuild) void restoreHost();
+    appHost.connected(rebuild);
   }
 });
 const events = createIpc(
@@ -81,7 +82,9 @@ const ports = createPorts({
   send: transport.send,
   fault: (message) => session.fault(message)
 });
+const appHost = createAppHost({ transport, ports, session });
 const messages = createMessages({
+  appHost,
   effects,
   session,
   windows,
@@ -94,26 +97,12 @@ window.addEventListener('offline', transport.interrupt);
 transport.listen(
   messages.receive,
   (message) => session.fault(message),
-  () => session.disconnected()
+  () => {
+    appHost.disconnected();
+    session.disconnected();
+  }
 );
 
-async function restoreHost() {
-  if (!globalThis.__ocConnectAppHost) {
-    session.restoreFailed(t('browser.connection.cannotRestoreHost'));
-    return;
-  }
-  // 宿主重新附着时，由官方初始化入口在原页面建立新的 RPC 和服务引用。
-  const generation = transport.generation;
-  session.restoring();
-  try {
-    ports.reset();
-    await globalThis.__ocConnectAppHost();
-    // 连续换代时，旧宿主的初始化结果不能覆盖当前会话的提示。
-    if (transport.generation === generation) session.restored();
-  } catch (error) {
-    if (transport.generation === generation) session.restoreFailed(error.message, restoreHost);
-  }
-}
 globalThis.__ocRequire = (name) => {
   if (name !== 'electron') throw Error(t('browser.connection.unsupportedPreloadModule', { name }));
   return {
@@ -131,6 +120,7 @@ window.addEventListener('beforeunload', () => {
   removeAuthMenu();
   window.removeEventListener('offline', transport.interrupt);
   session.dispose();
+  appHost.dispose();
   ports.dispose();
   effects.dispose();
   windows.dispose();

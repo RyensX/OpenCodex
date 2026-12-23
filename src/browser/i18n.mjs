@@ -2,7 +2,8 @@ import { createI18n } from '../i18n.mjs';
 
 // 同一语义键对应简体中文和英文文案。
 export const { t, localize, setMessage } = createI18n({
-  'browser.connection.cannotRestoreHost': ["当前宿主版本无法在此页重新初始化通信", "This host version cannot restore the connection on this page"],
+  'browser.connection.rpcUnavailable': ["无法识别当前宿主的 RPC 运行时", "Could not identify the host RPC runtime"],
+  'browser.connection.readStateChanged': ["阅读状态会话已变更", "The read state session has changed"],
   'browser.connection.unsupportedPreloadModule': ["本机 preload 需要尚未适配的模块：{name}", "The desktop preload requires an unsupported module: {name}"],
   'browser.connection.sessionDisconnected': ["连接会话已断开", "The session disconnected"],
   'browser.connection.disconnected': ["连接已断开", "Disconnected"],
