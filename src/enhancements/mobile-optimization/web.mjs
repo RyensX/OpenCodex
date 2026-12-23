@@ -2,13 +2,16 @@ import { mobileSettings } from './settings.mjs';
 import { mobileKeyboard } from './keyboard.mjs';
 import { mobileSidebar } from './sidebar.mjs';
 import { mobileLinks } from './links.mjs';
+import { terminalCopy } from './terminal-copy.mjs';
 
 // 移动端交互只读取同一个开关，iOS 视口仍由独立功能管理。
 export default function mobileOptimization({ settings: initial }) {
   const enabled = initial.enhancements.mobileOptimization;
   const settings = mobileSettings(enabled);
   const sidebar = mobileSidebar(enabled);
-  const features = [mobileKeyboard(enabled), mobileLinks(enabled), sidebar, settings];
+  const features = [
+    mobileKeyboard(enabled), mobileLinks(enabled), terminalCopy(enabled), sidebar, settings
+  ];
   return {
     render: settings.render,
     start() {
