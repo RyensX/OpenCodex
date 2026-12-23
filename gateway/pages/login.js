@@ -11,7 +11,7 @@ if(form){
     try{
       const response=await fetch('/oc/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:password.value})});
       const result=await response.json();if(!response.ok)throw Error(result.error||form.dataset.errorLabel);
-      location.replace('/');
+      location.reload();
     }catch(error){errorBox.textContent=error.message;password.setAttribute('aria-invalid','true');password.focus();}
     finally{button.disabled=false;label.textContent=connectLabel;form.removeAttribute('aria-busy');}
   };
@@ -21,7 +21,7 @@ else{
   const poll=async()=>{
     try{
       const response=await fetch('/oc/status',{cache:'no-store'});
-      if(response.status===401){location.replace('/');return;}
+      if(response.status===401){location.reload();return;}
       const value=await response.json();
       // 等待期间也采用启动器更新后的语言。
       if(value.phase==='attached'||(value.locale&&value.locale!==language)){location.reload();return;}

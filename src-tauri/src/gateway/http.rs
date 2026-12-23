@@ -126,6 +126,14 @@ async fn dispatch(
 ) -> Result<Response> {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
+    // 会话直链与首页共用登录页和应用入口，静态资源仍按原路径加载。
+    let conversation = path.strip_prefix("/c/").filter(|id| {
+        !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    });
+    let entry = conversation.is_some() || path == "/" || path == "/index.html";
     let resource = request
         .uri()
         .path_and_query()
@@ -195,32 +203,30 @@ async fn dispatch(
         });
     }
     let Some(session) = g.session(&headers).await else {
-        return Ok(
-            if method == "GET" && (path == "/" || path == "/index.html") {
-                gateway_page(
-                    &g,
-                    locale,
-                    include_str!("../../../gateway/pages/login.html"),
-                    &[
-                        ("{{ACCESS}}", locale.text("gateway.auth.page.title")),
-                        ("{{PASSWORD}}", locale.text("gateway.auth.page.password")),
-                        (
-                            "{{PASSWORD_PROMPT}}",
-                            locale.text("gateway.auth.page.passwordPrompt"),
-                        ),
-                        ("{{CONNECT}}", locale.text("gateway.auth.page.connect")),
-                        ("{{SIGNING_IN}}", locale.text("gateway.auth.page.signingIn")),
-                        (
-                            "{{SIGN_IN_FAILED}}",
-                            locale.text("gateway.auth.page.signInFailed"),
-                        ),
-                        ("{{FOOTNOTE}}", locale.text("gateway.auth.page.footnote")),
-                    ],
-                )
-            } else {
-                error_response(401, locale.text("gateway.auth.errors.sessionExpired"))
-            },
-        );
+        return Ok(if method == "GET" && entry {
+            gateway_page(
+                &g,
+                locale,
+                include_str!("../../../gateway/pages/login.html"),
+                &[
+                    ("{{ACCESS}}", locale.text("gateway.auth.page.title")),
+                    ("{{PASSWORD}}", locale.text("gateway.auth.page.password")),
+                    (
+                        "{{PASSWORD_PROMPT}}",
+                        locale.text("gateway.auth.page.passwordPrompt"),
+                    ),
+                    ("{{CONNECT}}", locale.text("gateway.auth.page.connect")),
+                    ("{{SIGNING_IN}}", locale.text("gateway.auth.page.signingIn")),
+                    (
+                        "{{SIGN_IN_FAILED}}",
+                        locale.text("gateway.auth.page.signInFailed"),
+                    ),
+                    ("{{FOOTNOTE}}", locale.text("gateway.auth.page.footnote")),
+                ],
+            )
+        } else {
+            error_response(401, locale.text("gateway.auth.errors.sessionExpired"))
+        });
     };
     if path == "/oc/logout" && method == "POST" {
         g.auth.lock().await.revoke(&session.owner);
@@ -349,13 +355,9 @@ async fn dispatch(
     } else {
         let r = g
             .attachment
-            .resource(if resource == "/" {
-                "/index.html"
-            } else {
-                resource
-            })
+            .resource(if entry { "/index.html" } else { resource })
             .await?;
-        if path != "/" && path != "/index.html" {
+        if !entry {
             if r.status == 200 && (path.ends_with(".js") || path.ends_with(".mjs")) {
                 if let Some(source) = adapt_web_script(&r.bytes) {
                     let asset = Asset::new(r.status, r.kind, source.into(), Policy::Revalidate);
@@ -366,13 +368,16 @@ async fn dispatch(
         }
         (r.status, r.kind, r.bytes.to_vec())
     };
-    if path == "/" || path == "/index.html" {
+    if entry {
         let html = version_modules(&String::from_utf8(bytes).map_err(err)?);
         let re = regex::Regex::new(r"(?i)<head(?:\s[^>]*)?>").unwrap();
-        bytes = re
-            .replace(&html, "$0<script src=\"/oc/bootstrap.js\"></script>")
-            .as_bytes()
-            .to_vec();
+        // 客户端在启动时读取首个 initial-route，先于引导脚本提供内部会话路径。
+        let initial_route = conversation
+            .map(|id| format!(r#"<meta name="initial-route" content="/local/{id}">"#))
+            .unwrap_or_default();
+        let head =
+            format!(r#"$0<base href="/">{initial_route}<script src="/oc/bootstrap.js"></script>"#);
+        bytes = re.replace(&html, head.as_str()).as_bytes().to_vec();
     }
     Ok(response(status, &kind, bytes))
 }

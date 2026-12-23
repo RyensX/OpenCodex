@@ -1,14 +1,11 @@
+import { browserRoutes } from './routes.mjs';
 import { locale, onLocaleChange } from '../i18n.mjs';
 import { localize, setMessage } from './i18n.mjs';
 
 export function recovery(emit, connect) {
-  const storageKey = 'oc.route';
-  const valid = path => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\');
-  const url = new URL(location.href), supplied = url.searchParams.get('oc_path');
-  let expected = valid(supplied) ? supplied : sessionStorage.getItem(storageKey), panel;
+  const routes = browserRoutes(emit);
+  let panel;
   let timer, countdown, delay = 500, retryAt, checking = false, reconnecting = false, authRequired = false, closed = false;
-  if (!valid(expected)) expected = null;
-  if (supplied) { url.searchParams.delete('oc_path'); history.replaceState(null, '', url.pathname + url.search + url.hash); sessionStorage.setItem(storageKey, expected || '/'); }
   const removeLanguageListener = onLocaleChange(() => {
     if (!panel) return;
     panel.lang = locale();
@@ -70,7 +67,7 @@ export function recovery(emit, connect) {
       if (closed || !reconnecting) return;
       if (response.status === 401) {
         authRequired = true;
-        notice('browser.auth.sessionExpired', 'browser.auth.signInAgain', () => location.assign('/'));
+        notice('browser.auth.sessionExpired', 'browser.auth.signInAgain', () => location.reload());
       } else if (response.ok && (await response.json()).phase === 'attached' && !document.hidden && !closed) {
         connect();
       } else scheduleRetry();
@@ -100,8 +97,8 @@ export function recovery(emit, connect) {
   document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener('online', visibilityChanged);
   return {
-    ready() { if (expected && expected !== '/') queueMicrotask(() => emit({ type: 'navigate-to-route', path: expected })); },
-    route(path) { if (!valid(path) || (expected && expected !== path)) return; expected = null; sessionStorage.setItem(storageKey, path); },
+    ready: routes.ready,
+    route: routes.route,
     connected(rebuild) {
       reconnecting = false;
       delay = 500;
@@ -128,6 +125,7 @@ export function recovery(emit, connect) {
     fault,
     dispose() {
       closed = true;
+      routes.dispose();
       removeLanguageListener();
       cancelRetry();
       document.removeEventListener('visibilitychange', visibilityChanged);

@@ -1,3 +1,4 @@
+import { windowUrl } from './routes.mjs';
 import { appendDownloadDetails } from './download-details.mjs';
 import { locale, onLocaleChange } from '../i18n.mjs';
 import { localize, setMessage, t } from './i18n.mjs';
@@ -81,7 +82,7 @@ export function windowActions(getClient, emit) {
       if (kind === 'external' && !/^https?:\/\//.test(options.url || '')) throw Error(t('browser.windows.unsupportedLink'));
       return dialog('browser.windows.openInBrowser', ({ element, finish }) => {
         const link = document.createElement('a'); setMessage(link, 'browser.windows.openTab');
-        link.href = kind === 'external' ? options.url : '/?oc_path=' + encodeURIComponent(options.path);
+        link.href = kind === 'external' ? options.url : windowUrl(options.path);
         link.target = '_blank'; link.rel = 'noopener noreferrer';
         link.onclick = () => finish(true); element.append(link);
       }, false);
