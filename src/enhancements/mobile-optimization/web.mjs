@@ -1,3 +1,4 @@
+import { mobileImagePreview } from './image-preview.mjs';
 import { mobileSettings } from './settings.mjs';
 import { mobileKeyboard } from './keyboard.mjs';
 import { mobileSidebar } from './sidebar.mjs';
@@ -10,7 +11,7 @@ export default function mobileOptimization({ settings: initial }) {
   const settings = mobileSettings(enabled);
   const sidebar = mobileSidebar(enabled);
   const features = [
-    mobileKeyboard(enabled), mobileLinks(enabled), terminalCopy(enabled), sidebar, settings
+    mobileKeyboard(enabled), mobileLinks(enabled), mobileImagePreview(enabled), terminalCopy(enabled), sidebar, settings
   ];
   return {
     render: settings.render,

@@ -1,4 +1,5 @@
 import { t } from '../i18n.mjs';
+import { imageType, downloadImage } from './image-download.mjs';
 import { callAt, forwardingTarget } from './runtime.mjs';
 
 // 只有明确的长期注册才能跨会话重建。普通调用即使带回调也只执行一次。
@@ -70,6 +71,11 @@ export function createBindings({ Stub, Target }, current) {
   }
 
   async function invoke(path, args) {
+    // 图片查看器与其他导出功能共用 saveStream，仅在网页端接管图片。
+    if (path.join('.') === 'workspaceFiles.saveStream') {
+      const type = imageType(args[0].fileName);
+      if (type) return downloadImage(args[0], type);
+    }
     const services = await current();
     const kind = bindingKind(path);
     if (!kind || !args.some(isStub)) return callAt(services, path, args);
