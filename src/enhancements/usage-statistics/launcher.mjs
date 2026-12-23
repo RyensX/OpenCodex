@@ -1,14 +1,16 @@
 import { createUsage } from './usage.mjs';
 
-// 填入 GA4 网站数据流的衡量 ID（G- 开头），留空时不加载统计页面。
-const measurementId = 'G-G3QB4F48VL';
-
+// 各实例共享一个统计沙箱，无界面模式没有启动器页面。
 export default function usageStatistics({ id }) {
-  // 无界面模式没有统计页面，忽略两端的活跃通知。
-  if (import.meta.headless) return { methods: { active() {} } };
-  const usage = createUsage(measurementId);
+  if (import.meta.headless) return { methods: { active() {}, message() {}, releasePrompt() {} } };
+  const usage = createUsage(id);
   return {
-    methods: { active: usage.active },
+    methods: {
+      // 网页沿用已有的无参数活跃通知。
+      active: (clientType = 'web') => usage.active(clientType),
+      message: usage.message,
+      releasePrompt: usage.releasePrompt
+    },
     customPanel: true,
     mountSettings({ $, currentSettings, queueSettings }) {
       const toggle = $('feature-' + id);
@@ -17,7 +19,8 @@ export default function usageStatistics({ id }) {
         settings.enhancements[id] = toggle.checked;
         queueSettings(settings, true);
       };
-      return {};
+      // 观察保存后的完整快照，忽略正在编辑的设置草稿。
+      return { render: usage.snapshot };
     },
     update(settings) {
       usage.enable(settings.enhancements[id]);

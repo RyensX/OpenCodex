@@ -1,5 +1,127 @@
 <!doctype html>
+<!-- 由 usage-statistics/build.mjs 生成，请编辑源文件。 -->
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <title>OpenCodex</title>
-<script src="usage.js"></script>
+<script nonce="__TAURI_SCRIPT_NONCE__">
+// 只给统计脚本提供页面视图。原生 DOM 和网络方法需要真实的接收对象。
+function pageView(target, fields) {
+  return new Proxy(Object.create(null), {
+    get(_, key) {
+      if (key in fields) return fields[key];
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' && !value.prototype ? value.bind(target) : value;
+    },
+    set(_, key, value) {
+      return Reflect.set(key in fields ? fields : target, key, value);
+    },
+    has(_, key) {
+      return key in fields || key in target;
+    }
+  });
+}
+
+function startTag(url) {
+  // 沙箱没有持久 Cookie，安装标识由启动器单独管理。
+  const cookies = new Map();
+  const page = {
+    location: url,
+    URL: url.href,
+    documentURI: url.href,
+    baseURI: url.href,
+    get cookie() {
+      return Array.from(cookies, ([name, value]) => name + '=' + value).join('; ');
+    },
+    set cookie(line) {
+      const pair = line.split(';', 1)[0];
+      const separator = pair.indexOf('=');
+      const name = pair.slice(0, separator);
+      const value = pair.slice(separator + 1);
+      if (value) cookies.set(name, value);
+      else cookies.delete(name);
+    }
+  };
+  const doc = pageView(document, page);
+  const globals = { document: doc, location: url, origin: url.origin };
+  const view = pageView(window, globals);
+  globals.window = globals.self = globals.globalThis = page.defaultView = view;
+  loadGoogleTag.call(view, view, doc, url, view, view);
+}
+
+// 下载和执行均留在隔离页，启动器只负责持久化。
+const measurementId = 'G-G3QB4F48VL';
+const scriptNonce = document.currentScript.nonce;
+
+async function downloadTag() {
+  const response = await fetch('https://www.googletagmanager.com/gtag/js?id=' + measurementId, {
+    credentials: 'omit',
+    redirect: 'error'
+  });
+  if (!response.ok) throw Error('Google Tag HTTP ' + response.status);
+  const source = await response.text();
+  if (!source.includes(measurementId)) throw Error('Google Tag ID mismatch');
+  return source;
+}
+
+function installTag(source) {
+  // 保留局部浏览器对象，避免改变真实页面的地址与 Cookie。
+  const script = document.createElement('script');
+  script.nonce = scriptNonce;
+  script.textContent = 'function loadGoogleTag(window, document, location, globalThis, self) {\n' +
+    source + '\n}';
+  document.head.append(script);
+  script.remove();
+}
+
+window.dataLayer = [];
+function gtag() {
+  window.dataLayer.push(arguments);
+}
+
+window.addEventListener('message', async function configure({ source, data }) {
+  if (source !== parent || !data?.clientId) return;
+  window.removeEventListener('message', configure);
+  try {
+    const sdk = data.sdk || await downloadTag();
+    installTag(sdk);
+    await configureTag(data);
+    parent.postMessage({ type: 'usage-ready', sdk: data.sdk ? undefined : sdk }, '*');
+  } catch (error) {
+    console.warn('Google Tag initialization failed', error);
+    parent.postMessage({ type: 'usage-failed' }, '*');
+  }
+});
+
+async function configureTag(data) {
+  const page = new URL('https://opencodex.invalid/launcher');
+  // 初始化阶段关闭自动采集，避免内联标签在配置生效前产生 page_view。
+  const disabled = 'ga-disable-' + measurementId;
+  window[disabled] = true;
+  gtag('js', new Date());
+  gtag('set', { client_id: data.clientId });
+  gtag('config', measurementId, {
+    page_location: page.href,
+    page_title: 'OpenCodex',
+    page_referrer: '',
+    send_page_view: false,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false
+  });
+  startTag(page);
+
+  // 等初始化任务结束，再从启动器接收排队的业务事件。
+  await new Promise(resolve => setTimeout(resolve, 0));
+  window[disabled] = false;
+  window.addEventListener('message', message => {
+    if (message.source !== parent) return;
+    const { event, clientType, params } = message.data;
+    gtag('event', event, {
+      ...params,
+      app_version: data.version,
+      os: data.os,
+      client_type: clientType
+    });
+  });
+}
+
+</script>
