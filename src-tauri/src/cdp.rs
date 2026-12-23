@@ -9,6 +9,8 @@ use std::{
     },
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Mutex};
+use tokio_tungstenite::{connect_async_with_config, tungstenite::protocol::WebSocketConfig};
+
 #[derive(Clone)]
 pub struct Cdp {
     tx: mpsc::UnboundedSender<tokio_tungstenite::tungstenite::Message>,
@@ -20,7 +22,11 @@ pub struct Cdp {
 }
 impl Cdp {
     pub async fn connect(url: &str) -> Result<Self> {
-        let (ws, _) = tokio_tungstenite::connect_async(url).await.map_err(err)?;
+        // CDP 将整个资源编码为 Base64 后单帧返回，帧上限与默认消息上限保持一致。
+        let config = WebSocketConfig::default().max_frame_size(Some(64 * 1024 * 1024));
+        let (ws, _) = connect_async_with_config(url, Some(config), false)
+            .await
+            .map_err(err)?;
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let (events, _) = broadcast::channel(4096);
@@ -42,7 +48,14 @@ impl Cdp {
         });
         let reader = c.clone();
         tokio::spawn(async move {
-            while let Some(Ok(m)) = stream.next().await {
+            while let Some(frame) = stream.next().await {
+                let m = match frame {
+                    Ok(message) => message,
+                    Err(error) => {
+                        eprintln!("OpenCodex CDP read: {error}");
+                        break;
+                    }
+                };
                 let Ok(text) = m.to_text() else { continue };
                 let Ok(mut v) = serde_json::from_str::<Value>(text) else {
                     continue;
