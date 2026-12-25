@@ -1,5 +1,19 @@
 // 为每个网页创建窗口服务适配，资源仍登记到所属 peer 的清理列表。
-export function adaptServices(services, { Target, Ticket, ui, client, peer, subscribeOrder }) {
+export function adaptServices(services, { Target, Ticket, ui, client, peer, subscribeOrder, subscribeWeb }) {
+  // 插件只处理订阅内容，RPC 回调引用和断开清理由桥接层统一管理。
+  class EnhancementEvents extends Target {
+    subscribe(id, params, listener) {
+      const callback = listener.dup();
+      const remove = subscribeWeb(id, params, event => callback(event)[Symbol.dispose]());
+      const ticket = new Ticket(() => {
+        remove?.();
+        callback[Symbol.dispose]();
+      });
+      callback.onRpcBroken(() => ticket.unsubscribe());
+      return ticket;
+    }
+  }
+  if (subscribeWeb) services.openCodexEvents = new EnhancementEvents();
   const replace = (name, implementation, forward = true) => {
     const backend = services[name];
     if (!backend) return;

@@ -56,6 +56,7 @@ const effects = enhancements(
     messages.request('invoke', 'codex_desktop:message-from-view', [message], false, true),
   (record) => transport.send({ op: 'route', value: record }),
   context => webFeatures(context, {
+    subscribeClient: (...args) => appHost.subscribeClient(...args),
     downloadFile: options => windows.downloadFile(options),
     transmit: frame => transport.send(frame)
   })

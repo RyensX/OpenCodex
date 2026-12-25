@@ -12,7 +12,10 @@ export function createAppHost({ transport, ports, session }) {
 
   // 只暂停尚未交给 RPC 的新调用。旧会话的在途请求由原端口结束通知取消。
   function pause() {
-    if (!paused) paused = new Promise(resolve => { resume = resolve; });
+    if (paused) return;
+    paused = new Promise(resolve => { resume = resolve; });
+    // 先暂停新调用，再替换临时订阅。新回调会等到网关握手完成才注册。
+    bindings?.restartLocal();
   }
   function unblock() {
     resume?.();
@@ -98,6 +101,10 @@ export function createAppHost({ transport, ports, session }) {
 
   return {
     connect,
+    // 网页插件通过已有应用端口订阅同名客户端插件。
+    subscribeClient(id, params, listener) {
+      return bindings?.subscribeLocal(['openCodexEvents', 'subscribe'], [id, params, listener]);
+    },
     disconnected: pause,
     connected(rebuild) {
       if (rebuild && pagePort) void restore();

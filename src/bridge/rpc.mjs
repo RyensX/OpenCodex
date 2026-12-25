@@ -167,6 +167,7 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
         peer.cleanup.push(() => backend?.[Symbol.dispose]?.());
       adaptServices(services, {
         Target, Ticket, ui, client, peer,
+        subscribeWeb: globalThis.__ocEnhancements?.subscribeWeb,
         // 只向当前实例的网页转发视图顺序。
         subscribeOrder: globalThis.__ocEnhancements?.subscribeProjectOrder
       });

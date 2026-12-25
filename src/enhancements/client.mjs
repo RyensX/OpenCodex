@@ -24,7 +24,9 @@ export function clientFeatures({ objects, remember, settings, owner, send, creat
   return {
     provides: Object.assign({}, ...Array.from(features.values(), feature => feature.provides)),
     get host() {
-      return Object.assign({}, ...Array.from(features.values(), feature => feature.host));
+      // 只分发插件显式提供的网页订阅，其他宿主方法沿用原有入口。
+      const subscribeWeb = (id, params, notify) => features.get(id)?.subscribeWeb?.(params, notify);
+      return Object.assign({ subscribeWeb }, ...Array.from(features.values(), feature => feature.host));
     },
     attach(runtime) {
       for (const [id, feature] of features) feature.attach?.(runtime.feature(id));

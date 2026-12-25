@@ -65,8 +65,13 @@ function serviceProxy(services, objects) {
   }
 }
 
+// 模块发现和客户端插件共用同一个应用作用域定位方式。
+export function currentDesktopStore() {
+  return desktopStore(orderKey);
+}
+
 export async function findDesktop() {
-  const store = desktopStore(orderKey);
+  const store = currentDesktopStore();
   if (!store) return null;
   const objects = [];
   const exports = await loadedExports();

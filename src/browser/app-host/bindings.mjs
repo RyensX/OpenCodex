@@ -48,7 +48,7 @@ export function createBindings({ Stub, Target }, current) {
     const { args, path, kind } = record;
     record.services = services;
     const wrapped = args.map(arg => {
-      if (!isStub(arg)) return arg;
+      if (!isStub(arg) && !(kind === 'local' && typeof arg === 'function')) return arg;
       // 标签页注册传递带方法的对象，普通订阅传递可调用的回调。
       if (kind === 'owner') return arg;
       return (...values) => {
@@ -106,8 +106,27 @@ export function createBindings({ Stub, Target }, current) {
 
   return {
     invoke,
+    // 网页本地回调没有 RPC 引用，仍随宿主端口重建一起恢复。
+    subscribeLocal(path, args) {
+      let latest;
+      function restart() {
+        if (latest) release(latest);
+        const record = { kind: 'local', path, args, restart };
+        latest = record;
+        active.add(record);
+        current().then(services => {
+          if (active.has(record)) return bind(record, services);
+        }).catch(() => release(record));
+      }
+      restart();
+      return () => release(latest);
+    },
+    // 即使复用原 RPC 端口，也要让断线前的回调失效，避免补发旧的输入状态。
+    restartLocal() {
+      for (const record of [...active]) record.restart?.();
+    },
     restore(services) {
-      return Promise.all([...active].map(record => {
+      return Promise.all([...active].filter(record => record.kind !== 'local').map(record => {
         record.restoring = bind(record, services);
         return record.restoring;
       }));

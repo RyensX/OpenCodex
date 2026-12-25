@@ -52,6 +52,9 @@ src/
 │   ├── session.mjs          WebSocket、请求关联与发送队列
 │   ├── websocket-codec.mjs  网页消息压缩与限量解压
 │   ├── ports.mjs            MessagePort 注册、顺序传输与释放
+│   ├── app-host/
+│   │   ├── connection.mjs   网页与桌面 RPC 会话连接及恢复
+│   │   └── bindings.mjs     订阅注册、重建与释放
 │   ├── ipc.mjs              Electron IPC 事件接口模拟
 │   ├── messages.mjs         窗口动作、增强消息与同步 IPC 适配
 │   ├── windows.mjs          浏览器文件选择、下载和窗口交互
@@ -65,7 +68,7 @@ src/
 │   ├── app-version.js       只读提取官方运行时的应用版本
 │   ├── renderer.mjs         本机隔离世界 IPC 桥接与网页资源隔离
 │   ├── rpc.mjs              主世界 RPC 发现、会话与引用生命周期
-│   ├── services.mjs         每个网页的窗口服务适配
+│   ├── services.mjs         每个网页的窗口服务适配与插件事件订阅
 │   └── entries/
 │       ├── renderer.mjs     renderer 与编解码器的注入构建入口
 │       └── rpc.mjs          主世界 RPC 桥的注入构建入口
@@ -81,6 +84,12 @@ src/
     │   ├── credits.mjs      重置卡服务适配
     │   ├── plan.mjs         调度、补查与重试
     │   └── deduplication.mjs  跨实例占用和成功记录
+    ├── dot-typing/
+    │   ├── client.mjs       桌面订阅入口
+    │   ├── web.mjs          网页适配挂载与卸载
+    │   ├── subscription.mjs 桌面消息缓存查找、补订与事件过滤
+    │   ├── adapter.mjs      网页直连与桌面订阅切换
+    │   └── manifest.mjs     Dot 房间订阅入口的网页补丁
     ├── release-tag/         公共版本提示与客户端、网页打开方式
     ├── local.mjs            本机消息接口发现、拦截与卸载恢复
     ├── shared/
@@ -194,6 +203,10 @@ Electron 启动入口与 Node 网关已移除。发布包内没有 Node 可执�
 MessagePort 控制协议有顺序要求，创建引用的 push 必须早于引用它的 pull。端口帧与 send/postMessage 初始化消息按接收顺序提交 CDP；invoke 可并发等待，期间继续接收 UI 回调。连续 100 帧顺序回归覆盖此约束。
 
 数据编码保留循环引用、共享引用、二进制缓冲区和端口身份。主世界为每个网页建立独立官方 RPC Session，窗口动作回到对应网页，本机 App View 注册保持原样。
+
+### 插件事件订阅
+
+网页插件通过现有 MessagePort 和 RPC 会话订阅客户端事件。`openCodexEvents` 按插件 ID 分发请求，桥接层管理回调引用。网关断开时旧回调立即失效，握手完成后重新注册仍在使用的订阅，避免重放的旧事件触发界面更新。
 
 ### WebSocket 消息压缩
 

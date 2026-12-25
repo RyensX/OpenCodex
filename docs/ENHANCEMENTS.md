@@ -115,6 +115,7 @@ export function pageMarker(root) {
 
 - [发现模块](../scripts/enhancements.mjs) 只扫描 `src/enhancements/` 下的直接子目录，跳过 `shared/`。每个插件至少提供一个标准入口。业务辅助文件自由命名，由入口按需导入。
 - `manifest.mjs` 可选。省略时仍装配入口，启动器不生成开关。清单由 Node 在构建时读取，应仅导出数据。默认导出对象支持下表字段。
+- 只需网页补丁时，具名导出 `webPatches` 数组并省略默认导出，启动器不生成开关。每项包含匹配规则 `pattern` 和替换模板 `replacement`，由网关在返回网页脚本前应用。参考 [Dot 清单](../src/enhancements/dot-typing/manifest.mjs)。
 - `i18n.mjs` 的 `messages` 自动合并到启动器词典。提供开关时请提供 `enhancements.<id>.title` 和 `enhancements.<id>.description`。动态说明可额外导出 `describe(config, t)` 返回字符串，参见 [自动重置词条](../src/enhancements/auto-reset/i18n.mjs)。插件内部的页面文案可复用 [createI18n](../src/i18n.mjs)。
 - 同一目录的各入口共享 ID。不同插件保持 ID 唯一。各环境按 `order` 升序、同序按 ID 排列。开关控制业务是否生效，工厂会在装配时执行，插件负责响应启停。
 - 构建通过 esbuild 虚拟模块生成入口、设置与词条清单。宿主使用生成的 `dist/enhancement-defaults.json` 初始化开关、补齐旧配置并校验布尔值。已有用户选择优先。普通插件无需编辑公共注册文件、启动器列表或 Rust 配置代码。
@@ -125,6 +126,7 @@ export function pageMarker(root) {
 | `icon` | `sparkles` | 取自 [启动器图标](../launcher/icons.js) |
 | `defaultEnabled` | `false` | 新配置和旧配置缺失此项时的默认值 |
 | `order` | `1000` | 装配及开关排序 |
+| `webPatches` | `[]` | 网页脚本补丁，具名导出优先 |
 
 ## 入口契约
 
@@ -152,6 +154,12 @@ export function pageMarker(root) {
 | `expose(name, value)` | 适配宿主暴露的接口，返回处理后的值 |
 
 `context.schedule()` 合并同帧渲染。按需使用 `send`、`sidebar`、`readTokenUsage` 等能力，网页入口额外提供 `downloadFile` 和 `transmit`。智能调度管线专用的 `prepareSubmission`、`incoming` 等方法负责选路与消息顺序，普通插件通过观察钩子接入。参考 [网页文件下载](../src/enhancements/local-file-download/web.mjs)。
+
+### 网页订阅客户端事件
+
+网页入口调用 `context.subscribeClient(context.id, params, listener)`，在退出当前视图或卸载时调用返回的取消函数。客户端入口对象实现 `subscribeWeb(params, notify)`，用 `notify(event)` 推送事件，返回清理函数以移除监听和取消重试。
+
+例如 [Dot 网页适配](../src/enhancements/dot-typing/adapter.mjs) 在直连订阅尚未建立时借用[桌面订阅](../src/enhancements/dot-typing/subscription.mjs)。客户端按账号、用户和房间过滤输入状态，消息缓存未就绪时通过心跳调度器重试。网页直连恢复或退出房间时释放桌面订阅。
 
 ### 客户端入口
 

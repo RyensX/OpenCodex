@@ -9,9 +9,11 @@ async function discover(directory) {
   const url = new URL(directory + '/', root);
   const files = new Set(await readdir(url));
   if (!entries.some(name => files.has(name + '.mjs'))) return;
-  const manifest = files.has('manifest.mjs') ? (await import(new URL('manifest.mjs', url))).default : null;
+  // 仅提供网页适配的插件可以单独导出补丁，无需声明设置开关。
+  const { default: manifest, webPatches = manifest?.webPatches } =
+    files.has('manifest.mjs') ? await import(new URL('manifest.mjs', url)) : {};
   const id = manifest?.id ?? directory.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-  return { directory, files, id, manifest, order: manifest?.order ?? 1000 };
+  return { directory, files, id, manifest, webPatches, order: manifest?.order ?? 1000 };
 }
 
 const directories = (await readdir(root, { withFileTypes: true }))
@@ -26,7 +28,7 @@ const settings = plugins.filter(plugin => plugin.manifest).map(({ id, manifest }
 export const defaults = Object.fromEntries(settings.map(item => [item.id, item.defaultEnabled]));
 
 // 网页模块执行前的适配规则由插件提供，网关仅负责在资源返回前应用。
-export const webPatches = plugins.flatMap(({ manifest }) => manifest?.webPatches ?? []);
+export const webPatches = plugins.flatMap(plugin => plugin.webPatches ?? []);
 
 function registry(name) {
   if (name === 'settings') return 'export default ' + JSON.stringify(settings);
