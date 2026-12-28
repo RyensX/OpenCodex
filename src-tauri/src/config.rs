@@ -202,6 +202,10 @@ impl Store {
         }
         // 在旧版端口分配完成后迁移 ID，保留实例配置和用户设置的名称。
         for instance in &mut config.instances {
+            // 旧版依赖全局密码的开放实例，需设置独立密码后重新开放。
+            if instance.access_password.is_none() {
+                instance.lan = false;
+            }
             if instance.kind == "daily" && instance.id == "daily" {
                 instance.id = DEFAULT_INSTANCE_ID.into();
             }
@@ -299,6 +303,9 @@ impl Store {
         let mut ids = std::collections::HashSet::new();
         let mut ports = std::collections::HashSet::new();
         for i in &c.instances {
+            if i.lan && i.access_password.is_none() {
+                return Err(Error::message("config.errors.instancePasswordTooShort"));
+            }
             if !ids.insert(&i.id)
                 || !ports.insert(i.port)
                 || !ports.insert(i.web_port)
@@ -484,7 +491,9 @@ impl Store {
         let mut value = serde_json::to_value(&self.config).unwrap();
         value.as_object_mut().unwrap().remove("passwordHash");
         for instance in value["instances"].as_array_mut().unwrap() {
-            instance.as_object_mut().unwrap().remove("accessPassword");
+            // 启动器只需知道切换开放时是否需要先设密。
+            let password = instance.as_object_mut().unwrap().remove("accessPassword");
+            instance["hasAccessPassword"] = json!(password.is_some_and(|v| v.is_string()));
         }
         // 启动器显示读取异常，计数更新失败时由实例日志记录具体原因。
         value["counters"] = json!(crate::attachment::counters(&self.root));
@@ -610,7 +619,9 @@ mod tests {
             )
             .unwrap();
         assert!(!store.edit(&item.id, &json!({"name":"Renamed"})).unwrap());
-        assert!(store.edit(&item.id, &json!({"lan":true})).unwrap());
+        assert!(store
+            .edit(&item.id, &json!({"lan":true,"password":"test-password"}))
+            .unwrap());
         assert!(!store.save(&json!({"port":19600})).unwrap());
         let previous = serde_json::to_value(&store.config).unwrap();
         let saved = fs::read(root.join("instances.json")).unwrap();

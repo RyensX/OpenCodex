@@ -39,7 +39,6 @@ impl Auth {
         }
     }
     pub fn login(&mut self, password: &str, ip: String) -> Result<String> {
-        self.sessions.retain(|_, s| s.expires > now());
         self.attempts.retain(|_, (at, _)| now() - *at < 600);
         let rate = self.attempts.entry(ip.clone()).or_insert((now(), 0));
         if rate.1 >= 8 {
@@ -55,6 +54,11 @@ impl Auth {
             return Err(Error::message("gateway.auth.errors.invalidPassword"));
         }
         self.attempts.remove(&ip);
+        Ok(self.issue_session())
+    }
+    // 本机免密入口与密码登录共用会话有效期和注销逻辑。
+    pub(crate) fn issue_session(&mut self) -> String {
+        self.sessions.retain(|_, s| s.expires > now());
         let key = token();
         self.sessions.insert(
             key.clone(),
@@ -63,7 +67,7 @@ impl Auth {
                 expires: now() + 28800,
             },
         );
-        Ok(key)
+        key
     }
     pub fn get(&self, cookie: &str, name: &str) -> Option<Session> {
         let key = cookie

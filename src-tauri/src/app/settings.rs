@@ -8,8 +8,11 @@ use crate::{
 use serde_json::Value;
 impl AppState {
     pub(super) async fn add(&self, p: &Value) -> Result<()> {
-        // 新建实例必须设置独立密码，缺失时按空密码校验。
-        let password = config::instance_password_hash(p["password"].as_str().unwrap_or_default())?;
+        let password = p["password"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(config::instance_password_hash)
+            .transpose()?;
         let mut store = self.store.lock().await;
         let port = |key: &str| p[key].as_u64().map(u16::try_from).transpose().map_err(err);
         let default_name = store
@@ -23,7 +26,7 @@ impl AppState {
             port("port")?,
             port("webPort")?,
             p["executable"].as_str().unwrap_or_default().into(),
-            Some(password),
+            password,
         )?;
 
         Ok(())
@@ -31,14 +34,17 @@ impl AppState {
     pub(super) async fn edit(&self, p: &Value) -> Result<()> {
         let id = instance_id(p)?;
         let was_running = self.running.lock().await.contains_key(id);
-        // 运行中仅允许单独切换访问范围或展示地址。
+        // 运行中切换到开放时，允许同时设置首次访问密码。
         let address_only = p.as_object().is_some_and(|fields| {
             fields.len() == 2
                 && fields.contains_key("id")
                 && (fields.get("lan").is_some_and(Value::is_boolean)
                     || fields.get("lanAddress").is_some_and(Value::is_string))
         });
-        if was_running && !address_only {
+        let enable_lan = p["lan"] == true
+            && p["password"].is_string()
+            && p.as_object().is_some_and(|fields| fields.len() == 3);
+        if was_running && !address_only && !enable_lan {
             return Err(Error::message(
                 "launcher.instances.errors.stopBeforeEditing",
             ));

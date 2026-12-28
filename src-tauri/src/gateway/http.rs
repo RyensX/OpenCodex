@@ -187,22 +187,30 @@ async fn dispatch(
                     .get("origin")
                     .and_then(|v| v.to_str().ok())
                     .is_some_and(|v| v.starts_with("https://"));
-                r.headers_mut().insert(
-                    "set-cookie",
-                    format!(
-                        "{}={key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{}",
-                        g.cookie_name(),
-                        if secure { "; Secure" } else { "" }
-                    )
-                    .parse()
-                    .unwrap(),
-                );
+                set_session_cookie(&mut r, &g, &key, secure);
                 r
             }
             Err(error) => error_response(401, &error.localized(locale)),
         });
     }
     let Some(session) = g.session(&headers).await else {
+        // 仅本机入口可自动建立会话，后续资源、接口和 WebSocket 仍使用会话认证。
+        if method == "GET"
+            && entry
+            && !g.instance.lan
+            && g.instance.access_password.is_none()
+            && address.ip().is_loopback()
+            && headers
+                .get("host")
+                .and_then(|h| h.to_str().ok())
+                .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
+                .is_some_and(|host| matches!(host.host(), "127.0.0.1" | "localhost" | "[::1]"))
+        {
+            let mut page = serve_page(&g, locale, &path, &resource, entry, conversation).await?;
+            let key = g.auth.lock().await.issue_session();
+            set_session_cookie(&mut page, &g, &key, false);
+            return Ok(page);
+        }
         return Ok(if method == "GET" && entry {
             gateway_page(
                 &g,
@@ -337,15 +345,39 @@ async fn dispatch(
             locale.text("gateway.http.errors.unsupportedRequest"),
         ));
     }
+    serve_page(&g, locale, &path, &resource, entry, conversation).await
+}
+
+fn set_session_cookie(r: &mut Response, g: &Gateway, key: &str, secure: bool) {
+    r.headers_mut().insert(
+        "set-cookie",
+        format!(
+            "{}={key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{}",
+            g.cookie_name(),
+            if secure { "; Secure" } else { "" }
+        )
+        .parse()
+        .unwrap(),
+    );
+}
+
+async fn serve_page(
+    g: &Gateway,
+    locale: Locale,
+    path: &str,
+    resource: &str,
+    entry: bool,
+    conversation: Option<&str>,
+) -> Result<Response> {
     if !g.fixture && g.attachment.live.read().await.is_none() {
         return Ok(gateway_page(
-            &g,
+            g,
             locale,
             include_str!("../../../gateway/pages/wait.html"),
             &[("{{CONNECTING}}", locale.text("gateway.wait.page.title"))],
         ));
     }
-    let resource = module_resource(&resource);
+    let resource = module_resource(resource);
     let (status, kind, mut bytes) = if g.fixture {
         (
             200,

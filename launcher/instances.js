@@ -179,7 +179,7 @@ export function createInstances({ act, render, notice }) {
     ]) {
       const choice = button(
         label,
-        () => act('edit', { id: instance.id, lan }),
+        () => changeAccess(instance, lan),
         null,
         instance.lan === lan || (!instance.lan && !lan) ? 'selected' : ''
       );
@@ -338,6 +338,27 @@ export function createInstances({ act, render, notice }) {
       controls.forEach((node) => (node.disabled = false));
     }
   };
+  // 首次开放时一起提交密码和访问范围，取消弹窗不改变实例配置。
+  const lanDialog = $('lan-dialog');
+  function changeAccess(instance, lan) {
+    const id = instance.id;
+    if (!lan || instance.hasAccessPassword) return act('edit', { id, lan });
+    $('lan-title').textContent = t('launcher.instanceForm.setPassword', { name: displayName(instance) });
+    $('lan-error').hidden = true;
+    $('lan-form').onsubmit = async (event) => {
+      event.preventDefault();
+      if (await act('edit', { id, lan, password: $('lan-password').value })) {
+        lanDialog.close();
+      } else {
+        $('lan-error').textContent = $('notice').textContent;
+        $('lan-error').hidden = false;
+      }
+    };
+    lanDialog.showModal();
+    $('lan-password').focus();
+  }
+  $('cancel-lan').onclick = () => lanDialog.close();
+  lanDialog.onclose = () => $('lan-form').reset();
   function openDialog(instance) {
     if (instance && state?.runtimes[instance.id]?.running) return;
     $('instance-password').value = '';
@@ -350,12 +371,10 @@ export function createInstances({ act, render, notice }) {
       ? t('launcher.instanceForm.editHint')
       : t('launcher.instanceForm.addHint');
     $('dialog-error').hidden = true;
-    // 两种模式共用所有字段，每次打开都按当前实例重新填值。
-    // 新建和编辑共用弹窗，编辑时允许留空以保留原密码。
-    $('instance-password').required = !instance;
-    $('instance-password').placeholder = instance
+    // 未设密码的默认实例和自建实例使用相同提示。
+    $('instance-password').placeholder = instance?.hasAccessPassword
       ? t('launcher.instanceForm.keepPassword')
-      : t('launcher.instanceForm.passwordRequired');
+      : t('launcher.instanceForm.passwordOptional');
     for (const [field, value] of [
       ['instance-port', instance?.port],
       ['instance-web-port', instance?.webPort]
