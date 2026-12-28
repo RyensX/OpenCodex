@@ -59,7 +59,9 @@ export function fileReference(target) {
   )
     return null;
   // 仅处理聊天轮次中的文件引用，侧栏、差异面板和普通网页链接保持原样。
-  if (!element.closest('[data-turn-key],[data-content-search-turn-key],[data-message-id]'))
+  // Dot 的独立回复可直接挂在可选中文本容器下。
+  const dotMessage = element.closest('[data-dot-selectable-message]');
+  if (!dotMessage && !element.closest('[data-turn-key],[data-content-search-turn-key],[data-message-id]'))
     return null;
   const text = element.getAttribute('data-markdown-copy-text');
   const keys = Object.keys(element);
@@ -73,8 +75,10 @@ export function fileReference(target) {
   if (fiber?.memoizedProps !== currentProps) return null;
   for (; fiber; fiber = fiber.return) {
     const props = fiber.memoizedProps;
-    if (typeof props?.path !== 'string' || referenceText(props) !== text) continue;
-    const file = downloadTarget(props);
+    // Dot 组件可将路径和行列放在 reference 中，主机和操作权限仍由外层提供。
+    const ref = dotMessage && props?.reference?.path != null ? props.reference : props;
+    if (typeof ref?.path !== 'string' || referenceText(ref) !== text) continue;
+    const file = downloadTarget(ref === props ? props : { ...props, path: ref.path });
     return file ? { element, file } : null;
   }
   return null;
