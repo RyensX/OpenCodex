@@ -11,6 +11,9 @@ export function mobileKeyboard(enabled) {
   const mobile = () => enabled && matchMedia('(pointer: coarse)').matches &&
     Math.min(innerWidth, screen.width, screen.height) < 768;
   const editorSelector = '[data-codex-composer-root] [contenteditable="true"]';
+  // 原生设置页可能在移动端布局挂载前聚焦搜索框，直接用设置导航标记限定范围。
+  const settingsSearch = 'nav:has([data-settings-nav-scroll-container]) input:is([data-sidebar-header-search], [data-sidebar-header-search] *)';
+  const focusSelector = `${editorSelector}, ${settingsSearch}`;
   let requestedEditor = null;
   const clearRequest = () => {
     requestedEditor = null;
@@ -26,7 +29,7 @@ export function mobileKeyboard(enabled) {
   const pointerDown = event => {
     clearRequest();
     if (!mobile() || !event.isTrusted) return;
-    requestedEditor = event.target.closest(editorSelector);
+    requestedEditor = event.target.closest(focusSelector);
     if (requestedEditor) return;
 
     const active = document.activeElement;
@@ -40,7 +43,7 @@ export function mobileKeyboard(enabled) {
   };
   const focus = event => {
     const editor = event.target;
-    if (!mobile() || !editor.matches(editorSelector)) return;
+    if (!mobile() || !editor.matches(focusSelector)) return;
     // 只放行直接点按的编辑器。会话切换、节点重建和异步回调都走同一判断。
     const requested = editor === requestedEditor;
     clearRequest();
