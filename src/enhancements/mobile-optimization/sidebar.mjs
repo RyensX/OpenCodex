@@ -1,5 +1,7 @@
 // 优先读取应用提供的侧栏状态，旧版本沿用本地化按钮名称。
 const thread = '[data-app-action-sidebar-thread-row], [data-app-action-sidebar-thread-id]';
+// 默认 Dot 使用固定标记，置顶 Dot 在标记后追加冒号和 ID。
+const dot = '[data-sidebar-destination="builtin:orbit"], [data-sidebar-destination^="builtin:orbit:"]';
 const trigger = '[aria-controls="app-shell-sidebar"], [data-app-shell-sidebar-trigger="true"], [data-slate-sidebar-toggle]';
 const newChat = '[data-app-action-sidebar-project-create], [data-sidebar-destination="new-chat"]';
 
@@ -33,7 +35,7 @@ function closeSidebar() {
 }
 
 function navigates(target) {
-  const row = target.closest(thread);
+  const row = target.closest(`${thread}, ${dot}`);
   if (row) {
     // 行内菜单、归档等独立操作保留侧栏，标题链接仍属于会话导航。
     const control = target.closest('button, [role="button"]');
