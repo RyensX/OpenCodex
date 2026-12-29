@@ -1,5 +1,6 @@
 import { adaptServices } from './services.mjs';
 import { syncSharedDrafts } from './shared-drafts.mjs';
+import { sharedTabs } from './shared-tabs.mjs';
 
 // 本函数在本机主世界执行，只复用官方 RPC 实现，不访问主进程私有闭包。
 export function discoverRpc(objects) {
@@ -53,6 +54,7 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
   const peers = new Map(),
     waiting = new Map(),
     restores = [];
+  let panels;
   let running = true,
     sequence = 0;
   const ui = (client, kind, data) =>
@@ -116,10 +118,18 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
       this.unsubscribe();
     }
   }
+  // 最后一个网页离开和最后一份后台标签恢复完成，都可能结束观察。
+  function releaseIdlePanels() {
+    if (!peers.size && !panels?.archive.pending) {
+      panels?.dispose();
+      panels = undefined;
+    }
+  }
   function release(client) {
     const peer = peers.get(client);
     if (!peer) return;
     peers.delete(client);
+    releaseIdlePanels();
     peer.ended = true;
     clearInterval(peer.timer);
     for (const [id, request] of waiting)
@@ -165,8 +175,11 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
       original[Symbol.dispose]?.();
       for (const backend of new Set(Object.values(services)))
         peer.cleanup.push(() => backend?.[Symbol.dispose]?.());
+      // 网页全部退出后，仍需把后台会话的修改交给再次挂载的桌面页面。
+      if (globalThis.document && services.contentTabs && services.applicationState)
+        panels ??= sharedTabs(releaseIdlePanels);
       adaptServices(services, {
-        Target, Ticket, ui, client, peer,
+        Target, Ticket, ui, client, peer, panels,
         subscribeWeb: globalThis.__ocEnhancements?.subscribeWeb,
         // 只向当前实例的网页转发视图顺序。
         subscribeOrder: globalThis.__ocEnhancements?.subscribeProjectOrder
@@ -246,6 +259,7 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
       if (!running) return;
       running = false;
       for (const client of [...peers.keys()]) release(client);
+      panels?.dispose();
       for (const restore of restores.reverse()) restore();
       window.removeEventListener('message', onMessage);
     },

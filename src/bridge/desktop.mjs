@@ -1,11 +1,18 @@
 import { orderKey, preferencesKey, sortKey } from '../enhancements/recent-projects/ranking.mjs';
 import { moduleCache, desktopStore, familySignal, boundValues, rpcSession } from './desktop-adapter.mjs';
 
+// 模块可能直接导出 iframe 窗口或将其作为成员导出。跨域窗口只允许访问少数属性，
+// 在枚举或探测业务字段前通过窗口自身的 window 引用识别并跳过。
+function isWindow(value) {
+  return value && typeof value === 'object' && Object.hasOwn(value, 'window') && value.window === value;
+}
+
 // 只复用已经执行的入口与模块缓存，避免调用模块工厂或重新加载页面。
-async function loadedExports() {
+export async function loadedExports() {
   const values = new Set();
   for (const script of document.scripts) {
-    if (script.type !== 'module' || !script.src.startsWith('app://-/')) continue;
+    if (script.type !== 'module' || !script.src) continue;
+    if (!script.src.startsWith('app://-/') && new URL(script.src).origin !== location.origin) continue;
     const entry = await import(script.src);
     const cache = moduleCache(entry);
     if (!cache) continue;
@@ -14,11 +21,13 @@ async function loadedExports() {
       const record = Object.getOwnPropertyDescriptor(cache, key)?.value;
       if (!record) continue;
       const exports = Object.getOwnPropertyDescriptor(record, 'exports')?.value;
+      if (isWindow(exports)) continue;
       values.add(exports);
       if (!exports || typeof exports !== 'object') continue;
       for (const key of Object.keys(exports)) {
         try {
-          values.add(exports[key]);
+          const value = exports[key];
+          if (!isWindow(value)) values.add(value);
         } catch {
           // 循环依赖中的导出可能尚未初始化。
         }

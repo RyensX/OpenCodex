@@ -1,6 +1,8 @@
 import { t } from '../i18n.mjs';
 import { imageType, downloadImage } from './image-download.mjs';
 import { callAt, forwardingTarget } from './runtime.mjs';
+import { webTabState } from '../../bridge/tab-state.mjs';
+import { followWebTabs } from '../../bridge/shared-tabs.mjs';
 
 // 只有明确的长期注册才能跨会话重建。普通调用即使带回调也只执行一次。
 const registrations = new Set(['contentTabs.registerOwner', 'browserHost.registerSessionTabOpener']);
@@ -14,6 +16,7 @@ function bindingKind(path) {
 
 export function createBindings({ Stub, Target }, current) {
   const active = new Set();
+  let tabs, stopPanels;
   const isStub = value => value instanceof Stub;
 
   function dispose(record) {
@@ -47,12 +50,28 @@ export function createBindings({ Stub, Target }, current) {
   async function bind(record, services) {
     const { args, path, kind } = record;
     record.services = services;
+    const stateSubscription = path.length === 2 && path[0] === 'applicationState' &&
+      path[1] === 'subscribePersistedAtoms' && args.length === 1;
     const wrapped = args.map(arg => {
       if (!isStub(arg) && !(kind === 'local' && typeof arg === 'function')) return arg;
       // 标签页注册传递带方法的对象，普通订阅传递可调用的回调。
       if (kind === 'owner') return arg;
       return (...values) => {
-        if (active.has(record) && record.services === services) return arg(...values);
+        if (!active.has(record) || record.services !== services) return;
+        if (stateSubscription && values.length) {
+          const message = values[0];
+          // 仅在当前宿主明确支持同步、原生首帧授予主窗口存档能力后接入。
+          if (message?.state && services.openCodexPanels instanceof Stub &&
+              message.canWritePrimaryWindowTabPersistence === true) {
+            tabs ??= webTabState();
+            stopPanels ??= followWebTabs(bindings.subscribeLocal, current);
+          } else if (message?.state) {
+            stopPanels?.();
+            tabs = stopPanels = undefined;
+          }
+          if (tabs) values[0] = tabs.incoming(message);
+        }
+        return arg(...values);
       };
     });
     const handle = await callAt(services, path, wrapped);
@@ -77,6 +96,12 @@ export function createBindings({ Stub, Target }, current) {
       if (type) return downloadImage(args[0], type);
     }
     const services = await current();
+    if (tabs && services.openCodexPanels instanceof Stub && path.length === 2 &&
+        path[0] === 'applicationState' && path[1] === 'updatePersistedAtom') {
+      const projected = tabs.outgoing(args);
+      if (projected?.localOnly) return;
+      if (projected) return services.openCodexPanels.save(projected.changed, ...projected.args);
+    }
     const kind = bindingKind(path);
     if (!kind || !args.some(isStub)) return callAt(services, path, args);
     // RPC 默认在返回后释放入参。仅长期绑定持有独立副本。
@@ -104,7 +129,7 @@ export function createBindings({ Stub, Target }, current) {
     }
   }
 
-  return {
+  const bindings = {
     invoke,
     // 网页本地回调没有 RPC 引用，仍随宿主端口重建一起恢复。
     subscribeLocal(path, args) {
@@ -116,7 +141,10 @@ export function createBindings({ Stub, Target }, current) {
         active.add(record);
         current().then(services => {
           if (active.has(record)) return bind(record, services);
-        }).catch(() => release(record));
+        }).catch(() => {
+          // 首次重连失败时仍有页面在查看标签，保留登记供下一次 restartLocal 重绑。
+          if (path[0] !== 'openCodexPanels') release(record);
+        });
       }
       restart();
       return () => release(latest);
@@ -132,7 +160,9 @@ export function createBindings({ Stub, Target }, current) {
       }));
     },
     dispose() {
+      stopPanels?.();
       for (const record of active) release(record);
     }
   };
+  return bindings;
 }

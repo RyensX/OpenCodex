@@ -1,5 +1,5 @@
 // 为每个网页创建窗口服务适配，资源仍登记到所属 peer 的清理列表。
-export function adaptServices(services, { Target, Ticket, ui, client, peer, subscribeOrder, subscribeWeb }) {
+export function adaptServices(services, { Target, Ticket, ui, client, peer, panels, subscribeOrder, subscribeWeb }) {
   // 插件只处理订阅内容，RPC 回调引用和断开清理由桥接层统一管理。
   class EnhancementEvents extends Target {
     subscribe(id, params, listener) {
@@ -67,11 +67,12 @@ export function adaptServices(services, { Target, Ticket, ui, client, peer, subs
   replace('windowTitle', new Title(), false);
   replace('windowNavigation', new Navigation());
   replace('appActions', new Actions());
-  // 新版网页通过应用状态订阅接收顺序。先完成官方同步，再把本机视图顺序交给同一个订阅者。
+  // 复用原生订阅观察标签存档。官方写入接口仍由服务代理直接转发。
   const state = services.applicationState;
-  if (subscribeOrder && state) {
+  const tabs = panels?.archive;
+  if ((subscribeOrder || tabs) && state) {
     class ApplicationState extends Target {
-      async subscribePersistedAtoms(listener) {
+      async subscribePersistedAtoms(listener, ...options) {
         const callback = listener.dup();
         let subscription, removeOrder;
         const ticket = new Ticket(() => {
@@ -79,19 +80,20 @@ export function adaptServices(services, { Target, Ticket, ui, client, peer, subs
           subscription?.[Symbol.dispose]();
           callback[Symbol.dispose]();
         });
-        const notify = message => {
-          const call = callback(message);
+        const notify = (...values) => {
+          const call = callback(...values);
           call?.[Symbol.dispose]?.();
         };
         try {
-          subscription = await state.subscribePersistedAtoms(message => {
-            notify(message);
+          subscription = await state.subscribePersistedAtoms((message, ...extra) => {
+            tabs?.observe(message);
+            notify(message, ...extra);
             // 完整同步会覆盖页面已有顺序，重新发送当前的排序结果。
-            if ('state' in message) {
+            if (subscribeOrder && message?.state) {
               removeOrder?.();
               removeOrder = subscribeOrder(notify);
             }
-          });
+          }, ...options);
           callback.onRpcBroken(() => ticket.unsubscribe());
           return ticket;
         } catch (error) {
@@ -116,6 +118,40 @@ export function adaptServices(services, { Target, Ticket, ui, client, peer, subs
         )
       ).catch(() => watcher.ticket.unsubscribe());
   };
+  // 框架同步使用独立的 RPC 服务，避免占用官方 contentTabs 方法名。
+  let panel;
+  class SharedPanels extends Target {
+    async save(changed, ...args) {
+      const [key, value] = args;
+      if (!tabs.accepts(args)) return state.updatePersistedAtom(...args);
+      await tabs.ready;
+      if (peer.ended) return;
+      if (changed && panel?.atom === key && panels.owns(key) && value != null) return;
+      return tabs.save(key, value, changed, next => {
+        args[1] = next;
+        return state.updatePersistedAtom(...args);
+      });
+    }
+    async subscribe(key, atom, listener) {
+      await tabs.ready;
+      if (peer.ended) return;
+      panel?.ticket.unsubscribe();
+      const callback = listener.dup();
+      const link = panels.join(key, tabs.read(atom), (value, ack) => callback(value, ack)[Symbol.dispose]());
+      const ticket = new Ticket(() => {
+        link.leave();
+        callback[Symbol.dispose]();
+        if (panel?.ticket === ticket) panel = undefined;
+      });
+      panel = { key, atom, link, ticket };
+      callback.onRpcBroken(() => ticket.unsubscribe());
+      return ticket;
+    }
+    publish(key, value, before, sequence) {
+      if (panel?.key === key) panel.link.publish(value, before, sequence);
+    }
+  }
+  if (tabs && state && services.contentTabs) services.openCodexPanels = new SharedPanels();
   class Tabs extends Target {
     registerOwner(owner, handler) {
       const key = ownerKey(owner);
@@ -153,6 +189,7 @@ export function adaptServices(services, { Target, Ticket, ui, client, peer, subs
   }
   replace('contentTabs', new Tabs(), false);
   peer.cleanup.push(() => {
+    panel?.ticket.unsubscribe();
     for (const watcher of [...watchers]) watcher.ticket.unsubscribe();
     for (const owner of [...owners.values()]) owner.ticket.unsubscribe();
   });
