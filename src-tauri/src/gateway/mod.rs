@@ -88,6 +88,7 @@ impl Gateway {
                     .clone()
                     .unwrap_or(config.password_hash),
                 instance.access_password.is_none(),
+                instance.session_duration_secs(),
             )),
             connections: Connections::default(),
             tickets: Mutex::new(HashMap::new()),

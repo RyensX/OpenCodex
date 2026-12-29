@@ -352,8 +352,9 @@ fn set_session_cookie(r: &mut Response, g: &Gateway, key: &str, secure: bool) {
     r.headers_mut().insert(
         "set-cookie",
         format!(
-            "{}={key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{}",
+            "{}={key}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
             g.cookie_name(),
+            g.instance.session_duration_secs(),
             if secure { "; Secure" } else { "" }
         )
         .parse()

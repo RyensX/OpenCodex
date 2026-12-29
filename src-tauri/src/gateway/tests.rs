@@ -417,6 +417,7 @@ mod integration {
             port: 19336,
             web_port: config.instances[0].web_port,
             access_password: None,
+            session_duration_hours: crate::config::default_session_duration_hours(),
             lan: false,
             lan_address: None,
             executable: String::new(),

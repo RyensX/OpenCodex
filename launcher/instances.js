@@ -363,6 +363,8 @@ export function createInstances({ act, render, notice }) {
     if (instance && state?.runtimes[instance.id]?.running) return;
     $('instance-password').value = '';
     editing = instance;
+    // 新建实例与旧配置共用宿主提供的默认时长。
+    $('instance-session-hours').value = instance?.sessionDurationHours ?? state.config.defaultSessionDurationHours;
     $('dialog-title').textContent = instance ? t('launcher.instances.edit') : t('launcher.instances.add');
     $('instance-name').value = instance?.name || '';
     $('instance-description').value = instance?.description || '';
@@ -418,6 +420,7 @@ export function createInstances({ act, render, notice }) {
     const payload = {
       name: $('instance-name').value.trim(),
       description: $('instance-description').value.trim(),
+      sessionDurationHours: $('instance-session-hours').valueAsNumber,
       password: $('instance-password').value
     };
     payload.executable = $('instance-executable').value.trim();

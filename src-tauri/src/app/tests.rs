@@ -7,10 +7,26 @@ async fn concurrent_instances_keep_ports_cookies_connections_and_uptime_independ
     let root = std::env::temp_dir().join(format!("oc-parallel-{}", uuid::Uuid::new_v4()));
     let mut store = Store::load(root.clone()).unwrap();
     let a = store
-        .add("A".into(), String::new(), None, None, String::new(), None)
+        .add(
+            "A".into(),
+            String::new(),
+            None,
+            None,
+            String::new(),
+            None,
+            crate::config::default_session_duration_hours(),
+        )
         .unwrap();
     let b = store
-        .add("B".into(), String::new(), None, None, String::new(), None)
+        .add(
+            "B".into(),
+            String::new(),
+            None,
+            None,
+            String::new(),
+            None,
+            crate::config::default_session_duration_hours(),
+        )
         .unwrap();
     let reserve_a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let reserve_b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

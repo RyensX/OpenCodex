@@ -26,13 +26,15 @@ pub struct Session {
 pub struct Auth {
     pub hash: String,
     uses_default_password: bool,
+    session_duration_secs: u64,
     pub sessions: HashMap<String, Session>,
     attempts: HashMap<String, (u64, u32)>,
 }
 impl Auth {
-    pub fn new(hash: String, uses_default_password: bool) -> Self {
+    pub fn new(hash: String, uses_default_password: bool, session_duration_secs: u64) -> Self {
         Self {
             uses_default_password,
+            session_duration_secs,
             hash,
             sessions: HashMap::new(),
             attempts: HashMap::new(),
@@ -64,7 +66,7 @@ impl Auth {
             key.clone(),
             Session {
                 owner: token(),
-                expires: now() + 28800,
+                expires: now() + self.session_duration_secs,
             },
         );
         key
@@ -89,7 +91,7 @@ mod tests {
     #[test]
     fn logout_scoped_to_session() {
         let hash = crate::config::password_hash("test-password-2026").unwrap();
-        let mut auth = Auth::new(hash, true);
+        let mut auth = Auth::new(hash, true, 3600);
         let a = auth.login("test-password-2026", "test".into()).unwrap();
         let b = auth.login("test-password-2026", "test".into()).unwrap();
         let owner = auth

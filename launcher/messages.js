@@ -68,6 +68,7 @@ export const messages = {
   'launcher.instanceForm.description': ["实例说明", "Instance description"],
   'launcher.instanceForm.password': ["网页访问密码", "Web access password"],
   'launcher.instanceForm.keepPassword': ["留空保持原密码，至少 6 个字符", "Keep current or enter 6+ characters"],
+  'launcher.instanceForm.sessionDurationHours': ["认证有效期（小时）", "Session duration (hours)"],
   'launcher.instanceForm.webPort': ["网页访问端口", "Web access port"],
   'launcher.instanceForm.cdpPort': ["CDP 端口", "CDP port"],
   'launcher.instanceForm.executable': ["可执行文件", "Executable"],

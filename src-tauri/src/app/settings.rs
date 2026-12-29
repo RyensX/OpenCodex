@@ -27,6 +27,11 @@ impl AppState {
             port("webPort")?,
             p["executable"].as_str().unwrap_or_default().into(),
             password,
+            p.get("sessionDurationHours")
+                .map(|hours| serde_json::from_value(hours.clone()))
+                .transpose()
+                .map_err(err)?
+                .unwrap_or_else(config::default_session_duration_hours),
         )?;
 
         Ok(())

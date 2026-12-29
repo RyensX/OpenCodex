@@ -500,6 +500,7 @@ mod tests {
             port: 19334,
             web_port: 19448,
             access_password: None,
+            session_duration_hours: crate::config::default_session_duration_hours(),
             lan: false,
             lan_address: None,
             executable: String::new(),
