@@ -36,7 +36,7 @@ export function createAppHost({ transport, ports, session }) {
   async function attach(version) {
     const { Target, open } = runtime;
     const pair = new MessageChannel();
-    const callbacks = forwardingTarget(Target, (path, args) => callAt(page.services, path, args));
+    const callbacks = forwardingTarget((path, args) => callAt(page.services, path, args));
     class Local extends Target {
       get services() { return callbacks; }
     }
@@ -70,7 +70,7 @@ export function createAppHost({ transport, ports, session }) {
     bindings = createBindings(runtime, current);
     const services = Object.fromEntries(Object.entries(desktop.services).map(([name, value]) => [
       name, value instanceof Stub
-        ? forwardingTarget(Target, (path, params) => bindings.invoke([name, ...path], params))
+        ? forwardingTarget((path, params) => bindings.invoke([name, ...path], params))
         : value
     ]));
     class Browser extends Target {

@@ -92,7 +92,7 @@ export function createBindings({ Stub, Target }, current) {
         return result;
       }
       // 阅读状态同时返回快照和长期会话，页面持有的会话随下游重绑。
-      const session = forwardingTarget(Target, async (method, params) => {
+      const session = forwardingTarget(async (method, params) => {
         await current();
         await record.restoring;
         return callAt(record.handle.session, method, params);

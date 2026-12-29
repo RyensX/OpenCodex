@@ -44,14 +44,15 @@ export function callAt(root, path, args) {
   return method(...args);
 }
 
-// RPC 对 Target 查找原型成员，对函数查找自有属性。延迟解析多级路径，调用时才取当前服务。
-export function forwardingTarget(Target, invoke, dispose) {
+// Stub 既能直接调用，也能按路径调用成员。根引用用空路径，调用时才解析当前会话的服务。
+export function forwardingTarget(invoke, dispose) {
   function member(path) {
     return new Proxy(async (...args) => invoke(path, args), {
       get(target, key, receiver) {
         if (typeof key === 'symbol') return Reflect.get(target, key, receiver);
         if (key !== 'then') return member([...path, key]);
       },
+      // RPC 只允许访问函数的自有属性，动态成员也要能通过 Object.hasOwn 检查。
       getOwnPropertyDescriptor(target, key) {
         const own = Reflect.getOwnPropertyDescriptor(target, key);
         if (own || typeof key === 'symbol' || key === 'then') return own;
@@ -59,11 +60,8 @@ export function forwardingTarget(Target, invoke, dispose) {
       }
     });
   }
-  return new Proxy(new Target(), {
-    get(target, key, receiver) {
-      if (key === Symbol.dispose && dispose) return dispose;
-      if (typeof key === 'symbol' || key in target) return Reflect.get(target, key, receiver);
-      if (key !== 'then') return member([key]);
-    }
-  });
+  const root = member([]);
+  // RPC 通过 Symbol.dispose in value 识别需要跟踪生命周期的引用。
+  if (dispose) Object.defineProperty(root, Symbol.dispose, { value: dispose });
+  return root;
 }
