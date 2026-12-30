@@ -58,7 +58,7 @@ OpenCodex带有一些增强Codex体验的增强功能，可以看看有没有你
 
 ## 环境要求
 
-- 运行桌面启动器：本机已安装 Codex Desktop 或包含 Codex 的 ChatGPT Desktop，支持 macOS 和 Windows。
+- 运行桌面启动器：本机已安装 Codex Desktop 或包含 Codex 的 ChatGPT Desktop，支持 macOS 和 Windows。另提供 [Linux 实验性支持](Linux.md)，需要桌面端提供兼容的 CDP 接口。
 - 从源码开发：需要 Node.js、pnpm、Rust 及 Tauri 2 的平台构建环境。使用打包好的应用无需安装 Node.js 或 pnpm。
 
 ## 如何使用

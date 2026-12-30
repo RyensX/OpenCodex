@@ -58,7 +58,7 @@ Enhancements apply to **both Codex Desktop and Codex in the browser**. You can n
 
 ## Requirements
 
-- **To run the launcher**, install Codex Desktop or a version of ChatGPT Desktop that includes Codex on macOS or Windows.
+- **To run the launcher**, install Codex Desktop or a version of ChatGPT Desktop that includes Codex on macOS or Windows. The launcher also includes [experimental Linux support](docs/Linux.md) for desktop builds with an Electron-compatible CDP interface.
 - **To build from source**, install Node.js, pnpm, Rust, and the Tauri 2 build prerequisites for your platform. The packaged application runs without Node.js or pnpm.
 
 ## Getting started
