@@ -429,8 +429,8 @@ impl Attachment {
                 continue;
             };
             let marker = format!("oc-rust-{}", uuid::Uuid::new_v4());
-            // Windows 使用客户端公开的应用版本，读取过程不触发遥测或修改宿主状态。
-            #[cfg(windows)]
+            // Windows 和 Linux 使用客户端公开的应用版本，读取过程不触发遥测或修改宿主状态。
+            #[cfg(any(windows, target_os = "linux"))]
             let runtime_version = cdp
                 .eval(
                     include_str!("../../../src/bridge/app-version.js").into(),
@@ -439,6 +439,8 @@ impl Attachment {
                 .await
                 .ok()
                 .and_then(|value| crate::process::RuntimeVersion::from_value(_executable, value));
+            #[cfg(not(any(windows, target_os = "linux")))]
+            let runtime_version = None;
             let mut live = Live {
                 assets: Arc::default(),
                 cdp: cdp.clone(),
@@ -447,7 +449,6 @@ impl Attachment {
                 metadata,
                 wrappers,
                 marker: marker.clone(),
-                #[cfg(windows)]
                 runtime_version,
             };
             // 回退仅作用于出错的查找路径，最终失败时统一卸载。
