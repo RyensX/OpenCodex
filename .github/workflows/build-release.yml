@@ -90,18 +90,14 @@ jobs:
           echo "should_build_artifacts=$should_build_artifacts" >> "$GITHUB_OUTPUT"
 
   build-macos:
-    name: Build macOS installer (${{ matrix.arch }})
+    name: Build macOS installers (arm64 and x64)
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true' || needs.metadata.outputs.should_build_artifacts == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-          - arch: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
+    # 同分支仅保留最新的普通构建，发布任务按运行 ID 独立分组。
+    concurrency:
+      group: ${{ github.workflow }}-macos-${{ needs.metadata.outputs.is_release == 'true' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ needs.metadata.outputs.is_release != 'true' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -121,30 +117,51 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build ad-hoc signed DMG installers
-        run: pnpm run launcher:dist:mac
+      - name: Install macOS Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # 两个架构共用前端产物，直接调用打包脚本以避免重复构建前端。
+      - name: Build web assets
+        run: pnpm run build:web
+
+      - name: Build macOS ARM64
+        run: node scripts/package.mjs dist:mac:arm64
+
+      - name: Build macOS Intel x64
+        run: node scripts/package.mjs dist:mac:x64
 
       - name: Verify macOS signatures
         shell: bash
         run: |
-          # 每个矩阵任务只应生成当前架构的一个顶层应用包。
-          app_count=0
-          while IFS= read -r -d '' app_path; do
-            codesign --verify --deep --strict --verbose=2 "$app_path"
-            ((app_count += 1))
-          done < <(find src-tauri/target/release/bundle/macos -mindepth 1 -maxdepth 1 -type d -name '*.app' -print0)
+          # 显式指定编译目标后，每个架构的应用包位于各自的 target 子目录。
+          shopt -s nullglob
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            apps=(src-tauri/target/"$target"/release/bundle/macos/*.app)
+            if (( ${#apps[@]} != 1 )); then
+              echo "Unexpected application bundles for $target: ${#apps[@]}" >&2
+              exit 1
+            fi
+            codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+          done
 
-          if (( app_count != 1 )); then
-            echo "Unexpected application bundles: $app_count" >&2
-            exit 1
-          fi
-
-      - name: Upload macOS artifacts
+      # 保留原有的分架构下载入口和安装包命名。
+      - name: Upload macOS arm64 artifact
         uses: actions/upload-artifact@v6
         with:
-          # 外层 Artifact 名称携带完整提交哈希，内部 DMG 文件名保持不变。
-          name: opencodex-macos-${{ matrix.arch }}-${{ github.sha }}
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          name: opencodex-macos-arm64-${{ github.sha }}
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+      - name: Upload macOS x64 artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: opencodex-macos-x64-${{ github.sha }}
+          path: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   build-windows:
@@ -152,6 +169,10 @@ jobs:
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true' || needs.metadata.outputs.should_build_artifacts == 'true'
     runs-on: windows-latest
+    # 同分支仅保留最新的普通构建，发布任务按运行 ID 独立分组。
+    concurrency:
+      group: ${{ github.workflow }}-windows-${{ needs.metadata.outputs.is_release == 'true' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ needs.metadata.outputs.is_release != 'true' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -170,6 +191,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
 
       - name: Run Windows checks and tests
         run: |
