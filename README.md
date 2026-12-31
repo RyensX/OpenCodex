@@ -50,10 +50,13 @@ Enhancements apply to **both Codex Desktop and Codex in the browser**. You can n
 | Auto reset | Every 30 minutes across running instances | Automatically uses reset credits that are about to expire. |
 | Markdown display | When viewing assistant replies | Renders bold markup in Chinese text and makes bold text easier to see. |
 | Sort projects by recent activity | When viewing the sidebar project list | Orders projects by their most recent chat activity, with the most recently used project first. |
+| Project quick actions | When you choose **Open project folder** from the project menu | Opens the project folder on desktop or copies its path on the web. |
+| Clipboard compatibility | When you access Codex over HTTP on a local network or in another insecure browser context | Lets you copy text to the clipboard. |
 | Download linked local files | When you right-click a local file link in a chat in the browser | Lets you download the file from the computer running Codex to your current device. |
 | Interface improvements | When using the Codex interface | Adds a button beside Activity view to locate the current chat. Whenever Codex suggests a message, the Tab hint stays visible. Click or tap the hint to accept the suggestion. |
 | Mobile optimization | When using a mobile device | Reduces overlap from the on-screen keyboard, closes the sidebar after you select a chat, and opens the context menu when you long-press a link. |
 | iOS viewport | When using a browser on iOS | Adapts to changes in the visible browser height and respects the bottom safe area. |
+| Subagent enhancements | When viewing the subagent list or a subagent’s details | Shows a context usage ring beside each name in the list and beside the title in the detail view. Hover over the ring for a breakdown. |
 | Interactive UI (experimental) | On request or when triggered automatically | Uses the official Interactive UI to generate interactive content in Codex chats. Refresh the web page after toggling the main switch. The trigger mode applies only to new chats. |
 
 ## Requirements
