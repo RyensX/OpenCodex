@@ -113,12 +113,18 @@ impl AppState {
             "save" => self.save(p).await?,
             "remove-connection" => self.remove_connection(p).await?,
             "open-source" | "open-releases" => {
-                // 使用 GitHub 的 latest 跳转到最新正式版，外链地址由启动器固定提供。
+                // 有更新时优先打开最新正式版，测试版无更新时打开构建对应的提交。
                 use tauri_plugin_opener::OpenerExt;
+                let commit_url;
                 let url = if action == "open-source" {
                     "https://github.com/RyensX/OpenCodex"
                 } else if p["latest"] == true {
                     "https://github.com/RyensX/OpenCodex/releases/latest"
+                } else if let Some(sha) =
+                    option_env!("OPENCODEX_PREVIEW_SHA").filter(|s| !s.is_empty())
+                {
+                    commit_url = format!("https://github.com/RyensX/OpenCodex/commit/{sha}");
+                    &commit_url
                 } else {
                     "https://github.com/RyensX/OpenCodex/releases"
                 };

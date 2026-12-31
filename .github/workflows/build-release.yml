@@ -14,6 +14,7 @@ jobs:
     outputs:
       is_release: ${{ steps.version.outputs.is_release }}
       version: ${{ steps.version.outputs.version }}
+      preview_sha: ${{ steps.version.outputs.preview_sha }}
       should_build_artifacts: ${{ steps.changes.outputs.should_build_artifacts }}
     steps:
       - name: Checkout repository
@@ -46,6 +47,7 @@ jobs:
             echo "version=$version" >> "$GITHUB_OUTPUT"
           else
             echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "preview_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             echo "version=" >> "$GITHUB_OUTPUT"
           fi
 
@@ -94,6 +96,9 @@ jobs:
     needs: metadata
     if: needs.metadata.outputs.is_release == 'true' || needs.metadata.outputs.should_build_artifacts == 'true'
     runs-on: macos-15
+    # 前端展示短提交号，两个架构的启动器使用同一提交的完整 SHA 跳转。
+    env:
+      OPENCODEX_PREVIEW_SHA: ${{ needs.metadata.outputs.preview_sha }}
     # 同分支仅保留最新的普通构建，发布任务按运行 ID 独立分组。
     concurrency:
       group: ${{ github.workflow }}-macos-${{ needs.metadata.outputs.is_release == 'true' && github.run_id || github.ref }}
@@ -203,6 +208,8 @@ jobs:
           pnpm test
 
       - name: Build NSIS installer
+        env:
+          OPENCODEX_PREVIEW_SHA: ${{ needs.metadata.outputs.preview_sha }}
         run: pnpm run launcher:dist:win
 
       - name: Verify installed Windows gateway

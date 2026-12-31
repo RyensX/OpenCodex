@@ -15,7 +15,10 @@ await Promise.all([
   build({
     entryPoints: [root + 'launcher/app.js'],
     outfile: launcher + 'app.js',
-    define: { 'import.meta.headless': 'false' },
+    define: {
+      'import.meta.headless': 'false',
+      'import.meta.previewCommit': JSON.stringify((process.env.OPENCODEX_PREVIEW_SHA || '').slice(0, 7))
+    },
     bundle: true,
     format: 'esm',
     platform: 'browser',

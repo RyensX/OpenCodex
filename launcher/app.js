@@ -105,11 +105,12 @@ void checkRelease();
 window.addEventListener('focus', checkRelease);
 window.setInterval(checkRelease, 24 * 60 * 60 * 1000);
 const syncForeground = createPolling({ invoke, render, renderInstances: instances.render, notice, tickTimes });
-// 关于信息读取打包后的应用版本，与 Cargo 清单保持一致。
+// 测试版的提交号仅用于展示，更新检查仍使用应用包版本。
 window.__TAURI__.app
   .getVersion()
   .then((version) => {
-    $('app-version').textContent = `v${version}`;
+    const commit = import.meta.previewCommit;
+    $('app-version').textContent = commit ? `v${version}-${commit}` : `v${version}`;
   })
   .catch((error) => notice(String(error), true));
 try {
