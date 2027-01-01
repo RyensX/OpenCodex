@@ -68,6 +68,7 @@ async function configureTag(data) {
     gtag('event', event, {
       ...params,
       app_version: data.version,
+      is_release: String(data.isRelease),
       os: data.os,
       client_type: clientType
     });

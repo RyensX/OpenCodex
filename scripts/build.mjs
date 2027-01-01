@@ -3,6 +3,8 @@ import { defaults, enhancementPlugin, webPatches } from './enhancements.mjs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
+// 仅发布流程显式标记正式版，本地构建也可能没有预览提交号。
+const isRelease = String(process.env.OPENCODEX_IS_RELEASE === 'true');
 const build = options => bundle({ ...options, plugins: [enhancementPlugin] });
 await mkdir(root + 'dist', { recursive: true });
 // Rust 编译时嵌入开关默认值，运行时无需扫描插件目录。
@@ -17,6 +19,7 @@ await Promise.all([
     outfile: launcher + 'app.js',
     define: {
       'import.meta.headless': 'false',
+      'import.meta.isRelease': isRelease,
       'import.meta.previewCommit': JSON.stringify((process.env.OPENCODEX_PREVIEW_SHA || '').slice(0, 7))
     },
     bundle: true,
@@ -46,7 +49,7 @@ for (const [entry, globalName] of [
     entryPoints: [root + `src/enhancements/${entry}.mjs`],
     outfile: root + `dist/${entry}-enhancements.js`,
     // 仅命令行内嵌启动器服务，构建时移除设置窗口的 UI 依赖。
-    define: { 'import.meta.headless': String(entry === 'launcher') },
+    define: { 'import.meta.headless': String(entry === 'launcher'), 'import.meta.isRelease': isRelease },
     bundle: true,
     format: 'iife',
     globalName,

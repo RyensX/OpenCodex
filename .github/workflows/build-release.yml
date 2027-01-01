@@ -101,6 +101,7 @@ jobs:
     runs-on: macos-15
     # 前端展示短提交号，两个架构的启动器使用同一提交的完整 SHA 跳转。
     env:
+      OPENCODEX_IS_RELEASE: ${{ needs.metadata.outputs.is_release }}
       OPENCODEX_PREVIEW_SHA: ${{ needs.metadata.outputs.preview_sha }}
     # 同分支仅保留最新的普通构建，发布任务按运行 ID 独立分组。
     concurrency:
@@ -212,6 +213,7 @@ jobs:
 
       - name: Build NSIS installer
         env:
+          OPENCODEX_IS_RELEASE: ${{ needs.metadata.outputs.is_release }}
           OPENCODEX_PREVIEW_SHA: ${{ needs.metadata.outputs.preview_sha }}
         run: pnpm run launcher:dist:win
 

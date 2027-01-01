@@ -36,7 +36,7 @@ export function mountSandbox(clientId, onReady, onFailure) {
   frame.addEventListener('load', async () => {
     version = await window.__TAURI__.app.getVersion();
     if (disposed) return;
-    post({ clientId, version, os: operatingSystem(), sdk: sdkCache.read() });
+    post({ clientId, version, isRelease: import.meta.isRelease, os: operatingSystem(), sdk: sdkCache.read() });
   }, { once: true });
   document.body.append(frame);
   return {
