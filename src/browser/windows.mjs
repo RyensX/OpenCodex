@@ -1,9 +1,10 @@
+import { projectPicker } from './project-picker.mjs';
 import { windowUrl } from './routes.mjs';
 import { appendDownloadDetails } from './download-details.mjs';
 import { locale, onLocaleChange } from '../i18n.mjs';
 import { localize, setMessage, t } from './i18n.mjs';
 
-export function windowActions(getClient, emit) {
+export function windowActions(getClient, emit, browseDirectory) {
   const dialogs = new Set(); let dragEvent, prepared, ended = false;
   const removeLanguageListener = onLocaleChange(() => {
     for (const record of dialogs) record.refreshLanguage();
@@ -28,7 +29,7 @@ export function windowActions(getClient, emit) {
         :host{--bg:#fff;--text:#202123;--muted:#858792;--border:#e7e8eb;--subtle:#f5f6f7;--accent:#10a37f;--danger:#b42318;color-scheme:light}
         @media(prefers-color-scheme:dark){:host{--bg:#222428;--text:#e8e9ed;--muted:#a0a3ae;--border:#34363e;--subtle:#292b30;--danger:#ffb4ab;color-scheme:dark}}
         *{box-sizing:border-box}.shell{display:flex;flex-direction:column;max-height:calc(100dvh - 40px);background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px;font:13px/1.6 -apple-system,BlinkMacSystemFont,system-ui;box-shadow:0 20px 60px #0003}
-        header{display:flex;align-items:center;justify-content:space-between;padding:20px 24px 16px;flex-shrink:0}h2{font-size:16px;margin:0;font-weight:600}.body{padding:4px 24px 22px;overflow:auto;min-height:0;scrollbar-width:thin}footer{display:flex;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--border);flex-shrink:0}button{font:inherit;cursor:pointer;height:32px;border:1px solid var(--border);border-radius:6px;padding:0 13px;background:var(--bg);color:var(--text)}button:hover{background:var(--subtle)}button:disabled{opacity:.5;cursor:default}.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover{background:#1a7f64}.icon{border:0;padding:0;width:28px;font-size:20px;color:var(--muted)}label{display:block;margin-top:12px}input[type=text]{display:block;width:100%;height:36px;margin:7px 0;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}input:focus{outline:2px solid #10a37f40;outline-offset:1px}p{margin:8px 0}.hint{font-size:12px;color:var(--muted)}.error{color:var(--danger);overflow-wrap:anywhere}.error:empty{display:none}.segments{display:flex;gap:4px;background:var(--subtle);padding:4px;border-radius:7px;width:max-content;margin-bottom:18px}.segments button{border:0;background:transparent}.segments button[aria-selected=true]{background:var(--bg);color:var(--accent);box-shadow:0 1px 3px #0001}.drop{width:100%;height:auto;min-height:112px;border:1px dashed var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}.drop .arrow{font-size:24px;color:var(--accent)}.files{margin-top:14px}.file{display:flex;align-items:center;gap:10px;padding:12px 0}.file+.file{border-top:1px solid var(--border)}.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meta{font-size:12px;color:var(--muted);white-space:nowrap}[hidden]{display:none!important}a{color:var(--accent)}
+        header{display:flex;align-items:center;justify-content:space-between;padding:20px 24px 16px;flex-shrink:0}h2{font-size:16px;margin:0;font-weight:600}.body{padding:4px 24px 22px;overflow:auto;min-height:0;scrollbar-width:thin}footer{display:flex;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--border);flex-shrink:0}button{font:inherit;cursor:pointer;height:32px;border:1px solid var(--border);border-radius:6px;padding:0 13px;background:var(--bg);color:var(--text)}button:hover{background:var(--subtle)}button:disabled{opacity:.5;cursor:default}.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover{background:#1a7f64}.icon{border:0;padding:0;width:28px;font-size:20px;color:var(--muted)}label{display:block;margin-top:12px}input[type=text],textarea{display:block;width:100%;height:36px;margin:7px 0;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}textarea{height:92px;resize:vertical}input:focus,textarea:focus{outline:2px solid #10a37f40;outline-offset:1px}p{margin:8px 0}.hint{font-size:12px;color:var(--muted)}.error{color:var(--danger);overflow-wrap:anywhere}.error:empty{display:none}.segments{display:flex;gap:4px;background:var(--subtle);padding:4px;border-radius:7px;width:max-content;margin-bottom:18px}.segments button{border:0;background:transparent}.segments button[aria-selected=true]{background:var(--bg);color:var(--accent);box-shadow:0 1px 3px #0001}.drop{width:100%;height:auto;min-height:112px;border:1px dashed var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}.drop .arrow{font-size:24px;color:var(--accent)}.files{margin-top:14px}.file{display:flex;align-items:center;gap:10px;padding:12px 0}.file+.file{border-top:1px solid var(--border)}.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meta{font-size:12px;color:var(--muted);white-space:nowrap}[hidden]{display:none!important}a{color:var(--accent)}
         .download-details{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:0;padding:4px 0}.download-details dt{color:var(--muted)}.download-details dd{margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.download-details dd[data-download-field=path]{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
       </style><section class="shell"><header><h2></h2><button class="icon" data-i18n-aria-label="common.close">×</button></header><div class="body"></div><footer></footer></section>`;
       setMessage(shadow.querySelector('h2'), title);
@@ -45,12 +46,12 @@ export function windowActions(getClient, emit) {
       const close=shadow.querySelector('header button');close.onclick=cancel.onclick;
       const button=(text,action)=>{
         const node=document.createElement('button');setMessage(node,text);node.className='primary';
-        node.onclick=async()=>{if(working)return;working=true;setMessage(error,'');const controls=[...shadow.querySelectorAll('button,input')];const previous=controls.map(n=>n.disabled);controls.forEach(n=>n.disabled=true);
+        node.onclick=async()=>{if(working)return;working=true;setMessage(error,'');const controls=[...shadow.querySelectorAll('button,input,textarea')];const previous=controls.map(n=>n.disabled);controls.forEach(n=>n.disabled=true);
           try{await action();}catch(failure){setMessage(error,failure.message);}finally{working=false;controls.forEach((n,i)=>n.disabled=previous[i]);}};
         footer.append(node);return node;
       };
       const input=(label,type='text')=>{const wrapper=document.createElement('label'),caption=document.createElement('span'),node=document.createElement('input');setMessage(caption,label);node.type=type;wrapper.append(caption,node);body.append(wrapper);return node;};
-      const refreshContent=build({element:body,finish,button,input,error});
+      const refreshContent=build({element:body,container:element,footer,finish,button,input,error});
       body.append(error);
       record.refreshLanguage();
       dialogs.add(record);
@@ -61,6 +62,14 @@ export function windowActions(getClient, emit) {
     });
   }
   async function perform(kind, options = {}) {
+    if (kind === 'project-directories') {
+      // 浏览和输入共用现有的宿主路径校验，其他目录弹窗保持原样。
+      return dialog('browser.files.selectProjectDirectory', controls => projectPicker(controls, {
+        multiple: options.allowMultiple === true,
+        browseDirectory,
+        resolve: path => api('resolve', { path, directory: true })
+      }), []);
+    }
     if (kind === 'prepare-drag') { prepared = { ...(await api('download', options)), source: options.path }; return true; }
     if (kind === 'download') {
       const target = await api('download', options);

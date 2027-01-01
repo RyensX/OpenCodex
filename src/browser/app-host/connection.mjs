@@ -103,6 +103,12 @@ export function createAppHost({ transport, ports, session }) {
 
   return {
     connect,
+    // 每次浏览都从当前连接取服务，旧版没有应用端口时仍可用手动路径。
+    async browseDirectory(directoryPath) {
+      if (!desktop && !paused) return null;
+      const { workspaceFiles } = await current();
+      return workspaceFiles?.browseDirectory({ hostId: 'local', directoryPath, directoriesOnly: true });
+    },
     // 网页插件通过已有应用端口订阅同名客户端插件。
     subscribeClient(id, params, listener) {
       return bindings?.subscribeLocal(['openCodexEvents', 'subscribe'], [id, params, listener]);

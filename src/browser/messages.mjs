@@ -28,9 +28,17 @@ export function createMessages({
         return windows.perform('new-window', { path: message.path || '/' });
       if (['open-in-browser', 'open-browser-in-main-window'].includes(message?.type))
         return windows.perform('external', { url: message.url });
+      // 旧版页面通过 IPC 区分表单选目录和直接添加项目。
       if (message?.type === 'electron-pick-workspace-root-option')
-        return windows.perform('directory', { title: 'browser.files.selectProjectDirectory' }).then((root) => {
-          if (root) emit({ type: 'workspace-root-option-picked', root });
+        return windows.perform('project-directories', {
+          allowMultiple: message.allowMultiple ?? message.params?.allowMultiple
+        }).then(roots => {
+          for (const root of roots) emit({ type: 'workspace-root-option-picked', root });
+        });
+      if (message?.type === 'electron-add-new-workspace-root-option' && !message.root)
+        return windows.perform('project-directories').then(([root]) => {
+          if (!root) return emit({ type: 'workspace-root-option-add-canceled' });
+          return request(method, channel, [{ ...message, root }, ...args.slice(1)], false);
         });
       return effects.outgoing(message).then((transformed) => {
         if (transformed.response) {

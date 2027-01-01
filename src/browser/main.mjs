@@ -72,8 +72,7 @@ const events = createIpc(
   (message) => session.fault(message)
 );
 const { ipc, emit, dispatch } = events;
-const session = recovery(emit, transport.connect),
-  windows = windowActions(() => transport.id, emit);
+const session = recovery(emit, transport.connect);
 const removeAuthMenu = installAuthMenu();
 // 草稿跟随页面生命周期，短暂断线后继续复用原有订阅。
 const stopDraftSync = syncSharedDrafts();
@@ -84,6 +83,7 @@ const ports = createPorts({
   fault: (message) => session.fault(message)
 });
 const appHost = createAppHost({ transport, ports, session });
+const windows = windowActions(() => transport.id, emit, appHost.browseDirectory);
 const messages = createMessages({
   appHost,
   effects,

@@ -1,4 +1,5 @@
 import { adaptServices } from './services.mjs';
+import { projectRequests } from './project-requests.mjs';
 import { syncSharedDrafts } from './shared-drafts.mjs';
 import { sharedTabs } from './shared-tabs.mjs';
 
@@ -51,6 +52,7 @@ export function discoverRpc(objects) {
 
 // 只复用本机服务引用，每次接入重新创建网页会话。
 export function attachRpc({ core, Session, Stub, Target, mainReference }, marker) {
+  const projects = projectRequests(core);
   const peers = new Map(),
     waiting = new Map(),
     restores = [];
@@ -179,7 +181,7 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
       if (globalThis.document && services.contentTabs && services.applicationState)
         panels ??= sharedTabs(releaseIdlePanels);
       adaptServices(services, {
-        Target, Ticket, ui, client, peer, panels,
+        Target, Ticket, ui, client, peer, panels, projects,
         subscribeWeb: globalThis.__ocEnhancements?.subscribeWeb,
         // 只向当前实例的网页转发视图顺序。
         subscribeOrder: globalThis.__ocEnhancements?.subscribeProjectOrder
@@ -223,6 +225,7 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
   // 只镜像被动状态通知，动作与授权请求不广播给其他网页。
   const local = core.exports[0].hook.payload.value;
   const notifications = {
+    desktopShell: ['workspaceRootsChanged', 'workspaceAdded'],
     appUpdates: ['stateChanged'],
     downloads: ['stateChanged', 'lifecycleChanged'],
     clientCoordination: [
@@ -296,6 +299,11 @@ export function attachRpc({ core, Session, Stub, Target, mainReference }, marker
       if (typeof descriptor?.value !== 'function' || !descriptor.configurable) continue;
       const initial = descriptor.value;
       const wrapped = function (...args) {
+        // 添加结果包含选中项目的动作，只交给发起页。其他目录变化照常同步。
+        if (this === service && nameOfMethod === 'workspaceAdded') {
+          if (projects.added(args[0])) return;
+          return initial.apply(this, args);
+        }
         const result = initial.apply(this, args);
         if (this === service)
           for (const peer of peers.values())

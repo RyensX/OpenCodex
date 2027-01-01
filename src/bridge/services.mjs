@@ -1,5 +1,5 @@
 // 为每个网页创建窗口服务适配，资源仍登记到所属 peer 的清理列表。
-export function adaptServices(services, { Target, Ticket, ui, client, peer, panels, subscribeOrder, subscribeWeb }) {
+export function adaptServices(services, { Target, Ticket, ui, client, peer, panels, projects, subscribeOrder, subscribeWeb }) {
   // 插件只处理订阅内容，RPC 回调引用和断开清理由桥接层统一管理。
   class EnhancementEvents extends Target {
     subscribe(id, params, listener) {
@@ -194,13 +194,41 @@ export function adaptServices(services, { Target, Ticket, ui, client, peer, pane
     for (const owner of [...owners.values()]) owner.ticket.unsubscribe();
   });
   class FolderConsent extends Target {
-    subscribe() {
-      return new Ticket();
+    subscribe(listener) {
+      const callback = listener.dup();
+      const ticket = new Ticket(() => {
+        if (peer.projectConsent === callback) peer.projectConsent = undefined;
+        callback[Symbol.dispose]();
+      });
+      peer.projectConsent = callback;
+      callback.onRpcBroken(() => ticket.unsubscribe());
+      return ticket;
     }
   }
+  const workspace = services.desktopWorkspace;
+  class Workspace extends Target {
+    async pickRoot(options) {
+      // 选目录只更新当前表单，提交时再由官方项目服务保存。
+      const roots = await ui(client, 'project-directories', { allowMultiple: options?.allowMultiple });
+      for (const root of roots) await peer.remote.services.desktopShell.workspacePicked({ root });
+    }
+    async addRoot(options = {}) {
+      const [root] = options.root ? [options.root] : await ui(client, 'project-directories', {});
+      const shell = peer.remote.services.desktopShell;
+      if (!root) return shell.workspaceAddCanceled();
+      // 由宿主判断是新增还是选中已有项目，导航留在发起网页。
+      const added = await projects.addRoot(peer, workspace, { ...options, root });
+      if (peer.ended) return;
+      if (!added) return shell.workspaceAddCanceled();
+      await shell.workspaceAdded(added);
+      if (options.openInNewChat !== false)
+        await shell.navigate({ path: '/', state: { focusComposerNonce: Date.now() } });
+    }
+  }
+  const projectService = services.projects;
   class Projects extends Target {
-    createLocal() {
-      throw Error('目录授权闭环暂缓验收，请先使用本机创建的项目');
+    createLocal(options) {
+      return projects.createLocal(peer, projectService, options);
     }
     editLocal() {
       throw Error('目录授权闭环暂缓验收，请在本机修改项目目录');
@@ -212,6 +240,7 @@ export function adaptServices(services, { Target, Ticket, ui, client, peer, pane
     }
   }
   replace('projectFolderConsent', new FolderConsent(), false);
+  replace('desktopWorkspace', new Workspace());
   replace('projects', new Projects());
   replace('connectorOAuth', new OAuth(), false);
   class Attachments extends Target {
