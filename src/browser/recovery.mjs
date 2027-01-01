@@ -1,6 +1,7 @@
 import { browserRoutes } from './routes.mjs';
 import { locale, onLocaleChange } from '../i18n.mjs';
 import { localize, setMessage } from './i18n.mjs';
+import { createSyncProgress } from './sync-progress.mjs';
 
 export function recovery(emit, connect) {
   const routes = browserRoutes(emit);
@@ -83,15 +84,28 @@ export function recovery(emit, connect) {
     else void retry();
   }
   // 网络恢复时宿主可能仍在初始化。短暂断线期间保留宿主状态，优先显示网络提示。
-  let showHostNotice;
+  let showHostNotice, sync;
   function renderHostStatus() {
     if (closed || reconnecting || authRequired) return;
     if (showHostNotice) return showHostNotice();
+    if (sync) return notice('browser.connection.syncing', '', null, { percent: sync.percent });
     panel?.remove();
     panel = undefined;
   }
+  function clearSync() {
+    sync?.pause();
+    sync = undefined;
+  }
+  function startSync(backlog) {
+    sync ??= createSyncProgress(renderHostStatus, () => {
+      clearSync();
+      renderHostStatus();
+    });
+    sync.resume(backlog);
+  }
   function fault(message, action) {
     if (authRequired || reconnecting) return;
+    clearSync();
     notice('browser.connection.setupFailed', action ? 'browser.connection.retryNow' : '', action, { error: message });
   }
   document.addEventListener('visibilitychange', visibilityChanged);
@@ -99,32 +113,45 @@ export function recovery(emit, connect) {
   return {
     ready: routes.ready,
     route: routes.route,
-    connected(rebuild) {
+    connected(rebuild, backlog) {
       reconnecting = false;
       delay = 500;
       cancelRetry();
-      if (rebuild) showHostNotice = undefined;
+      if (rebuild) {
+        clearSync();
+        showHostNotice = undefined;
+      }
+      if (!showHostNotice && (backlog || sync)) startSync(backlog);
       renderHostStatus();
     },
+    replayed() { sync?.replayed(); },
+    track() { return sync?.track(); },
+    observeSync(value, outgoing) { sync?.observe(value, outgoing); },
     restoring() {
+      clearSync();
       showHostNotice = () => notice('browser.connection.restoring', '');
       renderHostStatus();
     },
-    restored() {
+    syncing() {
       showHostNotice = undefined;
+      startSync(0);
       renderHostStatus();
     },
     restoreFailed(message, action) {
+      clearSync();
       showHostNotice = () => fault(message, action);
       renderHostStatus();
     },
     disconnected() {
       reconnecting = true;
+      if (sync?.percent === 100) clearSync();
+      else sync?.pause();
       scheduleRetry();
     },
     fault,
     dispose() {
       closed = true;
+      clearSync();
       routes.dispose();
       removeLanguageListener();
       cancelRetry();

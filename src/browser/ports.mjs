@@ -1,7 +1,7 @@
 import { createGraphCodec } from '../bridge/graph.mjs';
 
 // 每个网页独立管理端口身份，每个端口继续串行执行增强与发送。
-export function createPorts({ next, effects, send, fault }) {
+export function createPorts({ next, effects, send, fault, observeSync }) {
   const ports = new Map(), endpoints = new Map();
   let identities = new WeakMap(), appHost;
   const codec = createGraphCodec(register, lookup);
@@ -19,6 +19,7 @@ export function createPorts({ next, effects, send, fault }) {
           const value = await effects.rpcOutgoing(event.data, port);
           // 宿主换代后，旧端口异步完成的分类结果不能发到新会话里。
           if (ports.get(key) !== port) return;
+          if (port === appHost) observeSync(value, true);
           effects.observe(value);
           send({
             op: 'port',
@@ -48,6 +49,7 @@ export function createPorts({ next, effects, send, fault }) {
       const port = ports.get(frame.key);
       if (port) {
         const value = codec.unpack(frame.body);
+        if (port === appHost) observeSync(value, false);
         effects.observe(value, port);
         port.postMessage(value, (frame.transfers || []).map(lookup));
       }

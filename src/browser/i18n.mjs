@@ -62,6 +62,7 @@ export const { t, localize, setMessage } = createI18n({
   'browser.auth.sessionExpired': ["访问认证已失效，请保存输入后重新登录。", "Your access session expired. Save your input and sign in again."],
   'browser.auth.signInAgain': ["重新认证", "Sign in again"],
   'browser.connection.restoring': ["正在恢复宿主通信…", "Restoring the host connection…"],
+  'browser.connection.syncing': ["正在同步对话和状态… {percent}%", "Syncing conversations and state… {percent}%"],
   'browser.connection.setupFailed': ["适配失败：{error}", "Connection setup failed: {error}"],
   'browser.files.downloadTitle': ["下载文件", "Download file"],
 });

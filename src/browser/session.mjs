@@ -66,7 +66,7 @@ export function createSession(id, next, recovery) {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const current = socket = new WebSocket(`${protocol}//${location.host}/oc/events?${query}`);
     // 队列只属于本次连接。即使压缩尚未完成，重连也能从原始队列按序补发
-    let gzip = false;
+    let gzip = false, replayThrough = 0;
     let receiving = Promise.resolve();
     // outbound 等待网关确认，unsent 只保留本连接还未交给 WebSocket 的序列化快照
     const unsent = new Map();
@@ -121,13 +121,16 @@ export function createSession(id, next, recovery) {
           acknowledge(packet.ack);
           online = true;
           for (const [seq, frame] of outbound) write(seq, frame);
-          recovery.connected(reset);
+          // 只统计本次握手时积压的下行帧，旧网关仍按原流程恢复。
+          replayThrough = Object.hasOwn(packet, 'replayThrough') ? packet.replayThrough : 0;
+          recovery.connected(reset, Math.max(0, replayThrough - received));
           reset = false;
         } else if (packet.op === 'ack') {
           acknowledge(packet.ack);
         } else if (packet.op === 'frame' && packet.seq === received + 1 && online) {
           received = packet.seq;
           void receive(packet.value).catch(error => fault(error.message));
+          if (received <= replayThrough) recovery.replayed();
           // 合并连续下行帧的确认，空闲网页也会及时释放网关历史。
           ackTimer ??= setTimeout(() => {
             ackTimer = undefined;

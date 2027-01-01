@@ -290,7 +290,11 @@ impl Gateway {
             claims.remove(id);
             used.insert(id.into(), session.expires + 120);
             if let Some(recovery) = &peer.recovery {
-                let mut ready = json!({"op":"session","generation":recovery.generation,"ack":recovery.received});
+                // 在同一把锁内固定补发终点，后续实时消息不计入本轮同步。
+                let mut ready = json!({
+                    "op": "session", "generation": recovery.generation,
+                    "ack": recovery.received, "replayThrough": recovery.sent
+                });
                 if gzip {
                     ready["codec"] = json!("gzip1");
                 }

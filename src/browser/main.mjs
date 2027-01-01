@@ -62,10 +62,11 @@ const effects = enhancements(
   })
 );
 const transport = createSession(id, next, {
-  connected(rebuild) {
-    session.connected(rebuild);
+  connected(rebuild, backlog) {
+    session.connected(rebuild, backlog);
     appHost.connected(rebuild);
-  }
+  },
+  replayed: () => session.replayed()
 });
 const events = createIpc(
   (...args) => messages.request(...args),
@@ -80,6 +81,7 @@ const ports = createPorts({
   next,
   effects,
   send: transport.send,
+  observeSync: session.observeSync,
   fault: (message) => session.fault(message)
 });
 const appHost = createAppHost({ transport, ports, session });

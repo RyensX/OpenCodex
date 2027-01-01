@@ -6,6 +6,11 @@ import { followWebTabs } from '../../bridge/shared-tabs.mjs';
 
 // 只有明确的长期注册才能跨会话重建。普通调用即使带回调也只执行一次。
 const registrations = new Set(['contentTabs.registerOwner', 'browserHost.registerSessionTabOpener']);
+// 页面收到新管理器后可能再次打开会话，再通过子服务请求对话快照。
+const syncRequests = new Set([
+  'appServerManagers.open', 'appServerManagers.subscribe',
+  'threadReadState.open', 'applicationState.subscribePersistedAtoms'
+]);
 
 function bindingKind(path) {
   const key = path.join('.');
@@ -14,7 +19,7 @@ function bindingKind(path) {
   if (path.at(-1).startsWith('subscribe')) return 'subscription';
 }
 
-export function createBindings({ Stub, Target }, current) {
+export function createBindings({ Stub, Target }, current, track) {
   const active = new Set();
   let tabs, stopPanels;
   const isStub = value => value instanceof Stub;
@@ -130,7 +135,11 @@ export function createBindings({ Stub, Target }, current) {
   }
 
   const bindings = {
-    invoke,
+    invoke(path, args) {
+      const done = syncRequests.has(path.join('.')) && track();
+      const result = invoke(path, args);
+      return done ? result.finally(done) : result;
+    },
     // 网页本地回调没有 RPC 引用，仍随宿主端口重建一起恢复。
     subscribeLocal(path, args) {
       let latest;
@@ -155,8 +164,9 @@ export function createBindings({ Stub, Target }, current) {
     },
     restore(services) {
       return Promise.all([...active].filter(record => record.kind !== 'local').map(record => {
+        const done = track();
         record.restoring = bind(record, services);
-        return record.restoring;
+        return record.restoring.then(done);
       }));
     },
     dispose() {

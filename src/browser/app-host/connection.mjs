@@ -67,7 +67,7 @@ export function createAppHost({ transport, ports, session }) {
 
   function startPage() {
     const { Target, Stub, open } = runtime;
-    bindings = createBindings(runtime, current);
+    bindings = createBindings(runtime, current, session.track);
     // 内部标签通道只供桥接层使用，页面继续看到原来的服务集合。
     const entries = Object.entries(desktop.services).filter(([name]) => name !== 'openCodexPanels');
     const services = Object.fromEntries(entries.map(([name, value]) => [
@@ -90,9 +90,11 @@ export function createAppHost({ transport, ports, session }) {
     desktop = undefined;
     try {
       await attach(version);
+      if (version !== attempt) return;
+      // 端口就绪后，订阅重绑和随后的对话快照共用同一轮进度。
+      session.syncing();
       if (page) await bindings.restore(desktop.services);
       else startPage();
-      if (version === attempt) session.restored();
     } catch (error) {
       if (version !== attempt || error instanceof SessionReplacedError) return;
       failure = error;
