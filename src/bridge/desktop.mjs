@@ -88,7 +88,9 @@ export async function findDesktop() {
   for (const item of exports) {
     if (typeof item === 'function') {
       const proto = Object.getOwnPropertyDescriptor(item, 'prototype')?.value;
-      if (proto && (Object.hasOwn(proto, 'getRemoteMain') || Object.hasOwn(proto, 'onRpcBroken')))
+      // 仅传递已加载的服务原型，由客户端插件识别所需能力。
+      if (proto && (Object.hasOwn(proto, 'getRemoteMain') || Object.hasOwn(proto, 'onRpcBroken') ||
+          Object.hasOwn(proto, 'sendRequest')))
         objects.push(proto);
       continue;
     }
