@@ -1,4 +1,4 @@
-use super::Process;
+use super::{desktop_process, Process};
 use crate::error::{err, Error, Result};
 use crate::launch_log as log;
 use std::path::Path;
@@ -11,34 +11,6 @@ fn desktop_name(name: &str) -> bool {
         .any(|n| name.eq_ignore_ascii_case(n))
 }
 
-// sysinfo 返回 Windows 已经分词的参数，保留带空格的目录和独立参数边界。
-fn desktop_process(pid: u32, executable: String, argv: &[String]) -> Option<Process> {
-    let (_, args) = argv.split_first()?;
-    if args
-        .iter()
-        .any(|a| a == "--type" || a.starts_with("--type="))
-    {
-        return None;
-    }
-    let option = |name: &str| {
-        args.iter().enumerate().find_map(|(i, arg)| {
-            if arg == name {
-                Some(args.get(i + 1).map(String::as_str).unwrap_or(""))
-            } else {
-                arg.strip_prefix(name)?.strip_prefix('=')
-            }
-        })
-    };
-    Some(Process {
-        pid,
-        executable,
-        started: None,
-        profile: option("--user-data-dir").map(str::to_owned),
-        port: option("--remote-debugging-port")
-            .and_then(|s| s.parse().ok())
-            .filter(|p| *p != 0),
-    })
-}
 pub(super) fn same_path(a: &str, b: &str) -> bool {
     let normalize = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_lowercase();
     normalize(a) == normalize(b)
@@ -140,9 +112,7 @@ pub(super) fn select<'a>(
             _ => false,
         };
         if matches && selected.replace(row).is_some() {
-            return Err(Error::message(
-                "process.windows.errors.multipleMatchingProcesses",
-            ));
+            return Err(Error::message("process.errors.multipleMatchingProcesses"));
         }
     }
     // 已确认的运行进程可以直接停止。仅在查无匹配时检查旧配置能否被枚举。

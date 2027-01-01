@@ -5,6 +5,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::process::{Command, Stdio};
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(any(windows, test))]
 mod windows;
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -14,6 +16,35 @@ pub struct Process {
     pub profile: Option<String>,
     pub started: Option<[u32; 2]>,
     pub port: Option<u16>,
+}
+// Windows sysinfo 和 Linux procfs 都能提供独立参数，避免按空格拆分目录。
+#[cfg(any(windows, target_os = "linux", test))]
+fn desktop_process(pid: u32, executable: String, argv: &[String]) -> Option<Process> {
+    let (_, args) = argv.split_first()?;
+    if args
+        .iter()
+        .any(|a| a == "--type" || a.starts_with("--type="))
+    {
+        return None;
+    }
+    let option = |name: &str| {
+        args.iter().enumerate().find_map(|(i, arg)| {
+            if arg == name {
+                Some(args.get(i + 1).map(String::as_str).unwrap_or(""))
+            } else {
+                arg.strip_prefix(name)?.strip_prefix('=')
+            }
+        })
+    };
+    Some(Process {
+        pid,
+        executable,
+        started: None,
+        profile: option("--user-data-dir").map(str::to_owned),
+        port: option("--remote-debugging-port")
+            .and_then(|s| s.parse().ok())
+            .filter(|p| *p != 0),
+    })
 }
 // 从主进程参数选择实例；日常实例不接受独立 profile。
 #[cfg(any(target_os = "macos", test))]
@@ -41,9 +72,11 @@ pub fn parse(text: &str) -> Vec<Process> {
         })
         .collect()
 }
+#[cfg(target_os = "linux")]
+pub use linux::list;
 #[cfg(windows)]
 pub use windows::list;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn list() -> Result<Vec<Process>> {
     #[cfg(target_os = "macos")]
     {
@@ -58,7 +91,9 @@ pub fn list() -> Result<Vec<Process>> {
 }
 // 状态、停止和删除共用选择逻辑；自定义进程由账号目录识别，与安装版本无关。
 pub fn select<'a>(rows: &'a [Process], i: &Instance) -> Result<Option<&'a Process>> {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::select(rows, i);
+    #[cfg(not(any(windows, target_os = "linux")))]
     return Ok(rows.iter().find(|p| {
         if i.kind == "daily" {
             p.profile.is_none()
@@ -98,7 +133,9 @@ pub fn executable(i: &Instance) -> Result<String> {
         });
         #[cfg(windows)]
         return windows::configured(std::path::Path::new(&i.executable));
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        return linux::configured(std::path::Path::new(&i.executable));
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             if std::path::Path::new(&i.executable).is_file() {
                 return Ok(i.executable.clone());
@@ -108,7 +145,9 @@ pub fn executable(i: &Instance) -> Result<String> {
     }
     #[cfg(windows)]
     return windows::executable();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::executable();
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         for p in [
             "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
@@ -134,7 +173,7 @@ pub struct RuntimeVersion {
 }
 impl RuntimeVersion {
     // 版本与读取时的安装文件绑定，避免客户端升级后复用旧进程的版本。
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     pub fn from_value(executable: &str, value: serde_json::Value) -> Option<Self> {
         let version = value.as_str()?.trim();
         if version.is_empty() {
@@ -374,7 +413,12 @@ pub async fn restart(i: &Instance, expected: Process) -> Result<u16> {
     for attempt in 1..=100 {
         // 退出中的主进程或渲染进程可能短暂无法读取；只有完整快照才能决定是否启动。
         log::clear_failure();
-        match after_close(list(), i, &expected, cfg!(windows) && attempt < 100)? {
+        match after_close(
+            list(),
+            i,
+            &expected,
+            cfg!(any(windows, target_os = "linux")) && attempt < 100,
+        )? {
             RestartStep::Connect(port) => return Ok(port),
             RestartStep::Launch => {
                 let mut instance = i.clone();

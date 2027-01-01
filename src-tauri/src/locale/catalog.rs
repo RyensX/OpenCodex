@@ -488,6 +488,10 @@ pub(super) fn lookup(id: &str) -> Option<[&'static str; 2]> {
             "客户端进程 {pid} 仍在运行。请先保存工作，从客户端菜单或系统托盘选择“退出”，等按钮变为“启动”后重试。",
             "Client process {pid} is still running. Save your work, quit from the app menu or system tray, then click Start.",
         ],
+        "process.linux.errors.incompleteSnapshot" => [
+            "无法确认 Linux 桌面进程状态，请检查权限或退出升级前的客户端后重试",
+            "Cannot determine the Linux desktop process state. Check permissions or quit the previous client after an update and retry.",
+        ],
         "process.errors.processChanged" => [
             "实例进程发生变化",
             "The instance process changed",
@@ -544,7 +548,7 @@ pub(super) fn lookup(id: &str) -> Option<[&'static str; 2]> {
             "检测到多个客户端安装，请在实例设置中指定可执行文件",
             "Multiple client installations found. Set the executable in instance settings.",
         ],
-        "process.windows.errors.multipleMatchingProcesses" => [
+        "process.errors.multipleMatchingProcesses" => [
             "找到多个匹配的 Codex 进程，请在实例设置中指定可执行文件，或先退出多余的实例",
             "Multiple Codex processes match. Set the executable in instance settings or quit the extra instances.",
         ],
