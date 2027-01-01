@@ -1,4 +1,7 @@
 import './disposable-stack.mjs';
+import { installContentEditableFallback } from './content-editable.mjs';
+
+installContentEditableFallback();
 
 // 本机前端使用较新的 DOM 移动接口；旧 WebKit 回退时保留输入焦点与选区。
 for(const prototype of [Element.prototype,DocumentFragment.prototype]){
