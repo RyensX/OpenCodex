@@ -2,6 +2,9 @@ name: Build installers and draft release
 
 on:
   push:
+    # 仅监听分支推送，避免发布 Release 时创建 Tag 重复触发构建。
+    branches:
+      - '**'
 
 # 默认只读取仓库内容，创建 Release 的写权限仅授予发布任务。
 permissions:
