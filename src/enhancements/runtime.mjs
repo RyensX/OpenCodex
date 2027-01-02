@@ -55,6 +55,13 @@ export function enhancements(initial, send, publishRoute, createPlatform) {
   };
   return {
     feature: id => common.get(id),
+    // 返回包装对象表示已接管；保持同步分派，避免复制等操作丢失用户激活。
+    localHostCall(path, args) {
+      for (const feature of features) {
+        const handled = feature.localHostCall?.(path, args);
+        if (handled) return handled;
+      }
+    },
     expose(name, value) {
       for (const feature of features) value = feature.expose?.(name, value) ?? value;
       return value;

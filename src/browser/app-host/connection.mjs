@@ -6,7 +6,7 @@ import { callAt, discoverRuntime, forwardingTarget } from './runtime.mjs';
 export const appHostChannel = 'codex_desktop:connect-app-host';
 
 // 官方页面和桌面各自拥有独立的 RPC Session。网页端口始终留在本地，只有桌面端口经过网关。
-export function createAppHost({ transport, ports, session }) {
+export function createAppHost({ transport, ports, session, localHostCall }) {
   let runtime, bindings, page, pagePort, desktop, payload, attempt = 0;
   let paused, resume, failure;
 
@@ -67,7 +67,7 @@ export function createAppHost({ transport, ports, session }) {
 
   function startPage() {
     const { Target, Stub, open } = runtime;
-    bindings = createBindings(runtime, current, session.track);
+    bindings = createBindings(runtime, current, session.track, localHostCall);
     // 内部标签通道只供桥接层使用，页面继续看到原来的服务集合。
     const entries = Object.entries(desktop.services).filter(([name]) => name !== 'openCodexPanels');
     const services = Object.fromEntries(entries.map(([name, value]) => [

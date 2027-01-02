@@ -84,7 +84,7 @@ const ports = createPorts({
   observeSync: session.observeSync,
   fault: (message) => session.fault(message)
 });
-const appHost = createAppHost({ transport, ports, session });
+const appHost = createAppHost({ transport, ports, session, localHostCall: effects.localHostCall });
 const windows = windowActions(() => transport.id, emit, appHost.browseDirectory);
 const messages = createMessages({
   appHost,
