@@ -19,7 +19,7 @@ function bindingKind(path) {
   if (path.at(-1).startsWith('subscribe')) return 'subscription';
 }
 
-export function createBindings({ Stub, Target }, current, track) {
+export function createBindings({ Stub, Target }, current, track, localHostCall) {
   const active = new Set();
   let tabs, stopPanels;
   const isStub = value => value instanceof Stub;
@@ -95,6 +95,9 @@ export function createBindings({ Stub, Target }, current, track) {
   }
 
   async function invoke(path, args) {
+    // 复制等设备操作在等待远程连接之前执行，使用当前浏览器的权限与用户激活。
+    const local = localHostCall?.(path, args);
+    if (local) return local.result;
     // 图片查看器与其他导出功能共用 saveStream，仅在网页端接管图片。
     if (path.join('.') === 'workspaceFiles.saveStream') {
       const type = imageType(args[0].fileName);

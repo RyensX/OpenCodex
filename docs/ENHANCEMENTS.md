@@ -152,6 +152,9 @@ export function pageMarker(root) {
 | `observe(value)` | 收到过滤后的消息 |
 | `outgoing(value)` | 发出请求前观察消息 |
 | `expose(name, value)` | 适配宿主暴露的接口，返回处理后的值 |
+| `localHostCall(path, args)` | 网页端在等待远程宿主前同步处理设备能力；返回 `{ result }` 表示接管，不返回则沿用原调用 |
+
+`localHostCall` 保留本地设备操作的所有权，失败结果应直接交还调用方，不能再把待复制等私人内容转发到桌面设备。它本身不会跨 RPC 消息任务保留浏览器用户激活；Safari 等要求点击授权的操作还需在原始界面调用处同步接入。必要的网页脚本适配由插件 `webPatches` 声明，保留原有接收者作为关闭增强时的回退。
 
 `context.schedule()` 合并同帧渲染。按需使用 `send`、`sidebar`、`readTokenUsage` 等能力，网页入口额外提供 `downloadFile` 和 `transmit`。智能调度管线专用的 `prepareSubmission`、`incoming` 等方法负责选路与消息顺序，普通插件通过观察钩子接入。参考 [网页文件下载](../src/enhancements/local-file-download/web.mjs)。
 
